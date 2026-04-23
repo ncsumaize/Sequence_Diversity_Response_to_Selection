@@ -16,5 +16,6 @@ Analyses conducted in this order:
      [tP_synonymous_vs_NS.slurm](tP_synonymous_vs_NS.slurm) (batch job file for a single population USDA CERES slurm)  
      [theta_synonymous_vs_nonsynonymous.R](theta_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas)  
 7. Compute Fst for each pair of generations within a population:
-        [Step2_gen_div_Fst_Tuson_outer.sh](Step2_gen_div_Fst_Tuson_outer.sh) (batch job script to loop over chromosomes and submit additional batch jobs for analysis for each chromosome using Tuson population as an example)
+     [Step2_gen_div_Fst_Tuson_outer.sh](Step2_gen_div_Fst_Tuson_outer.sh) (batch job script to loop over chromosomes and submit "inner" batch jobs for analysis for each chromosome using Tuson population as an example)  
+     [Step2_gen_div_Fst_Tuson_inner.sh](Step2_gen_div_Fst_Tuson_inner.sh) (batch job for NCSU HPC using LSF, taking in chromosome number as argument and executing Fst analysis for a pair of generations within that population, using Tuson as example)  
    
