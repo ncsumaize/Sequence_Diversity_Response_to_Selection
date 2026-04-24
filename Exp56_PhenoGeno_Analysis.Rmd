@@ -1,0 +1,160 @@
+---
+title: "Step_2_PhenoGeno"
+author: "Eric Butoto"
+date: "2025-03-03"
+output: html_document
+---
+
+Eric B version from 2025-06-11 updated by Jim 2026-02-17 to compute average change in diversity by generation
+
+load libraries
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+#load libraries
+library(tidyverse)
+library(asreml)
+library(ggrepel)
+```
+
+Read in the nucleotide diversity estimated from ANGSD, I am only focusing on pairwise nucleotide diversity (tP or Pi).
+I want to use that and phenotypic data to create graphs
+
+Read it!
+```{r}
+#Read in the nucleotide diversity calculated from ANGSD
+nucleotide.diversity = read.csv("Exp56_Thetas_25.csv", header = T)
+nucleotide.diversity$Population = paste0(nucleotide.diversity$Pop," ",nucleotide.diversity$Subpop)
+
+#This is the phenotypic variance (sigma squared)
+gvar = read.csv("Exp56_pop_gvariance.csv", header = T)
+gvar$Pop = gsub("'",replacement = "", gvar$Pop )
+
+#Merge
+Exp56.Pop.gvar.thetas = merge(gvar, nucleotide.diversity, by = "Population", by.x = "Pop", by.y = "Population")
+Exp56.Pop.gvar.thetas = Exp56.Pop.gvar.thetas %>% select(-Pops)
+```
+
+First create a graph that shows the changes in pi over time for each population
+```{r}
+nucleotide.diversity.2 =  nucleotide.diversity  |>
+  mutate(
+    Pop = case_when(
+      grepl("F252", Population) ~ "F252",
+      grepl("MBS847", Population) ~ "MBS847",
+      grepl("Ki14xCML254", Population) ~ "Ki14xCML254",
+      grepl("Suwan-1", Population) ~ "Suwan-1",
+      grepl("TropicS", Population) ~ "TropicS",
+      grepl("Tuson", Population) ~ "Tuson",
+      NA ~ "OTHER"),
+    Direction = case_when(
+      grepl("Early", Population) ~ "Early",
+      grepl("Late", Population) ~ "Late",
+      NA ~ "OTHER"),
+    Gen = as.numeric(sub("G", "", (str_extract(Population, "G[0-9]+"))))
+    )
+
+#Graph it 
+#svg("Change_in_pi.svg",width = 9, height = 7)
+ggplot(nucleotide.diversity.2, aes(x = Gen, y = tP, colour = Pop,  shape = Direction)) +
+    geom_line() + geom_point(size = 3) +  theme_minimal()
+#dev.off()
+  
+  
+```
+
+
+Create a graph
+First graph will be, GDD DTS genotypic variance vs the nucleotide diversity
+```{r}
+#*GDD DTS*
+#Separate the names of the pop for graphing 
+Exp56.Pop.gvar.thetas[c("Direction", "Gen")] = str_split_fixed(Exp56.Pop.gvar.thetas$Subpop, " ", 2)
+Exp56.Pop.gvar.thetas$Gen = gsub("G",replacement = "",Exp56.Pop.gvar.thetas$Gen)
+
+#Graph nucleotide diversity vs  variance for GDD_DTA
+#svg("GDD_DTA_var_vs_tP.svg", width = 12, height = 12)
+A.1 = ggplot(Exp56.Pop.gvar.thetas, aes(x = tP, y = sqrt(GDD_DTA_cumsum_var), shape = Direction)) +
+  geom_point(size = 3) + theme_minimal() + geom_text_repel(aes(label = Pop),  vjust = -1, size = 4)
+#dev.off()
+
+#Graph nucleotide diversity vs genetic variance for GDD_DTS
+#svg("GDD_DTS_var_vs_tP.svg", width = 12, height = 12)
+A.2 = ggplot(Exp56.Pop.gvar.thetas, aes(x = tP, y = sqrt(GDD_DTS_cumsum_var), shape = Direction)) +
+  geom_point(size = 3) + theme_minimal() + geom_text_repel(aes(label = Pop),  vjust = -1, size = 4)
+#dev.off()
+
+#What is the correlation between genetic variance and nucleotide diversity in the initial generation
+#Filter initial pop
+df1 = Exp56.Pop.gvar.thetas %>% filter(Gen == 1 | Gen == 0)
+df1$sqr_GDD_DTS_cumsum_var = sqrt(df1$GDD_DTS_cumsum_var)
+cor(df1$GDD_DTS_cumsum_var, df1$tP)
+cor(df1$sqr_GDD_DTS_cumsum_var, df1$tP)
+
+df1$sqr_GDD_DTA_cumsum_var = sqrt(df1$GDD_DTA_cumsum_var)
+cor(df1$GDD_DTA_cumsum_var, df1$tP)
+cor(df1$sqr_GDD_DTA_cumsum_var, df1$tP)
+
+#Square root to get genotypic standard deviation
+Exp56.Pop.gvar.thetas.sqrt = Exp56.Pop.gvar.thetas
+Exp56.Pop.gvar.thetas.sqrt[, 2:9] = sqrt(Exp56.Pop.gvar.thetas.sqrt[, 2:9])
+
+corr = cor(Exp56.Pop.gvar.thetas.sqrt[,c(2, 4,6,8,9, 11)])
+corrplot::corrplot(corr, method = "number")
+```
+
+
+In a separate csv file, I took the population means. 
+Then calculated gain per generation as:
+(final_generation-base_generation)/# of generation
+
+Then combined it with tP
+```{r}
+Exp56.GpG.Pi = read.csv("Exp56_gain_p_gen_tP.csv")
+
+#GDD_DTA
+#svg("GDD_DTA_GpG_vs_tP.svg", width = 12, height = 12)
+A.3 = ggplot(Exp56.GpG.Pi, aes(x = tP_base_pop, y = GDD_DTA, shape = Direction)) +
+  geom_point(size = 3) + theme_minimal() + geom_text_repel(aes(label = POPULATION),  vjust = -1, size = 4)
+#dev.off()
+
+#GDD_DTS
+#svg("GDD_DTS_GpG_vs_tP.svg", width = 12, height = 12)
+A.4 = ggplot(Exp56.GpG.Pi, aes(x = tP_base_pop, y = GDD_DTS, shape = Direction)) +
+  geom_point(size = 3) + theme_minimal() + geom_text_repel(aes(label = POPULATION),  vjust = -1, size = 4)
+#dev.off()
+```
+
+Save it
+```{r}
+#svg("GDD_DTS_RtSandGvar_vs_tP.svg", width = 14, height = 8)
+ggpubr::ggarrange(A.2, A.4, common.legend = T)
+#dev.off()
+
+#svg("GDD_DTA_RtSandGvar_vs_tP.svg", width = 14, height = 8)
+ggpubr::ggarrange(A.1, A.3, common.legend = T)
+#dev.off()
+```
+
+Ne and loss of nucleotide diversity per generation
+```{r}
+df3 = read.csv("Exp56_tP_per_gen_Ne.csv", header = T) |>
+  mutate(logNe = log(Ne),
+         Pops = ifelse(Pops == "MBS847", "MBS", Pops))
+
+df4 = Exp56.GpG.Pi |>
+  mutate(POPULATION = ifelse(POPULATION == "Suwan", "Suwan-1", POPULATION)) |>
+  left_join(df3, join_by("POPULATION" == "Pops", "Direction" == "Subpop")) |>
+  #filter(N_gen > 2 & Ne > 12) |>
+  mutate(delta_pi_per_gen = delta_pi_percent_per_gen*tP_base_pop)
+cor(df4[,c("delta_pi_per_gen", "delta_pi_percent_per_gen", "Ne", "logNe")])
+
+
+#Cor? 
+cor(df3$delta_pi_percent_per_gen, df3$Ne)
+cor(df3$delta_pi_percent_per_gen, df3$logNe)
+
+#Graph it 
+ggplot(df4, aes(x= Ne, y = delta_pi_percent_per_gen, color = POPULATION)) + geom_point() + theme_classic() + xlab("Average Ne") + ylab("% change in tP relative to initial generations")
+```
+

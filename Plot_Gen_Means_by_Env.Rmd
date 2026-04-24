@@ -1,0 +1,129 @@
+---
+title: "Flowering time recurrent selection response within environments"
+author: "Jim Holland"
+date: "2025-05-02"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+```
+
+Get the trait BLUEs from Mexico
+```{r}
+mx = read.csv("C:/Users/jholland/Box/Eric/PhD/Flowering study/Manuscript/Pheno/Step_2_Pheno/Exp56_MX_BLUEs_line.csv") |>
+  mutate(ENV = "MX")
+```
+
+Get the trait BLUEs from NC
+```{r}
+nc = read.csv("C:/Users/jholland/Box/Eric/PhD/Flowering study/Manuscript/Pheno/Step_2_Pheno/Exp56_NC_BLUEs_line.csv") |>
+  mutate(ENV = "NC")
+```
+
+Get the trait BLUEs from IA
+```{r}
+ia = read.csv("C:/Users/jholland/Box/Eric/PhD/Flowering study/Manuscript/Pheno/Step_2_Pheno/Exp56_IA_BLUEs_line.csv") |>
+  mutate(ENV = "IA")
+```
+
+Combine all into a single df
+```{r}
+all.envs = bind_rows(mx, nc, ia)
+```
+
+Make a function 
+```{r}
+pop.env.means = all.envs |> group_by(POPULATION, ENV) |>
+  summarize_if(is.numeric, mean, na.rm = T)
+```
+
+Create Pop, Direction, and Gen columns
+```{r}
+pop.env.means2 = pop.env.means  |>
+  mutate(
+    Pop = case_when(
+      grepl("F252", POPULATION) ~ "F252",
+      grepl("MBS", POPULATION) ~ "MBS",
+      grepl("Ki14xCML254", POPULATION) ~ "Ki14xCML254",
+      grepl("Suwan-1", POPULATION) ~ "Suwan-1",
+      grepl("TropicS", POPULATION) ~ "TropicS",
+      grepl("Tuson", POPULATION) ~ "Tuson",
+      NA ~ "OTHER"),
+    Direction = case_when(
+      grepl("Early", POPULATION) ~ "Early",
+      grepl("Late", POPULATION) ~ "Late",
+      NA ~ "OTHER"),
+    Gen = as.numeric(sub("G", "", (str_extract(POPULATION, "G[0-9]+"))))
+    )
+
+```
+
+Subset to only first and last generations of each population
+```{r}
+pop.env.means3 = pop.env.means2 |>
+  filter(!is.na(Gen)) 
+
+terminal.pops.init = pop.env.means3 |>
+  group_by(Pop, Direction)  |>
+  slice_min(Gen)|>
+  select(ENV, Pop, Direction, Start_Gen = Gen, GDD_DTS_Init = GDD_DTS_cumsum_BLUEs)|>
+  filter(Start_Gen != 18)
+
+terminal.pops.last = pop.env.means3 |>
+  group_by(Pop, Direction) |>
+  slice_max(Gen)|>
+  select(ENV, Pop, Direction, Ending_Gen = Gen, GDD_DTS_Ending = GDD_DTS_cumsum_BLUEs) 
+
+terminal.pops.init.FR = terminal.pops.init |>
+  filter(Pop %in% c("F252", "MBS") ) |>
+  mutate(Start_Gen = -1,
+         Direction = "Late")
+
+terminal.pops.init2 = bind_rows(terminal.pops.init, terminal.pops.init.FR)
+
+terminal.pops = merge(terminal.pops.init2, terminal.pops.last, by = c("ENV", "Pop", "Direction")) |>
+  distinct() |>
+  mutate(ENV = factor(ENV, levels = c("MX", "NC", "IA"))) #set env levels going south to north
+
+
+```
+
+Plot them
+```{r}
+ggplot(terminal.pops, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Direction)) + 
+  facet_grid(rows = vars(Pop), cols = vars(ENV), scales = "free_x") +
+  theme_minimal()
+```
+Hard to distinguish details because scale is different among pops  
+So, try to do each population group separately
+```{r}
+terminal.pops.FR = terminal.pops |>
+  filter(Pop %in% c("F252", "MBS"))
+ggplot(terminal.pops.FR, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Direction)) + 
+  facet_grid(rows = vars(Pop), cols = vars(ENV), scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+
+```
+```{r}
+terminal.pops.other = terminal.pops |>
+  filter(!Pop %in% c("F252", "MBS"))
+ggplot(terminal.pops.other, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Direction)) + 
+  facet_grid(rows = vars(Pop), cols = vars(ENV), scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+
+```
