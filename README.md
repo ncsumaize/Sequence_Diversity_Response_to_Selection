@@ -18,11 +18,15 @@ Analyses conducted in this order:
 6. Compute pairwise sequence diversity statistics (thetas) for coding sequences and separating results for synonymous and non-synonymous sites:  
      [tP_synonymous_vs_NS.sh](tP_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [tP_synonymous_vs_NS.slurm](tP_synonymous_vs_NS.slurm) (batch job file for a single population USDA CERES slurm)  
-     [theta_synonymous_vs_nonsynonymous.R](theta_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas)  
-7. Compute Fst at genic regions for each pair of generations within a population:  
+     [theta_synonymous_vs_nonsynonymous.R](theta_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas)
+7. Create Granges objects from B73 annotation GFF:
+     [GFF_to_Granges.R](GFF_to_GRanges.R) (R script)
+8. Create Granges only for candidate genes:
+     [Candidate_Gene_Granges.R](Candidate_Gene_GRanges.R) (R script)
+9. Compute Fst at genic regions for each pair of generations within a population:  
      [Step2_gen_div_Fst_Tuson_outer.sh](Step2_gen_div_Fst_Tuson_outer.sh) (batch job script to loop over chromosomes and submit "inner" batch jobs for analysis for each chromosome using Tuson population as an example)  
      [Step2_gen_div_Fst_Tuson_inner.sh](Step2_gen_div_Fst_Tuson_inner.sh) (batch job for NCSU HPC using LSF, taking in chromosome number as argument and executing Fst analysis for a pair of generations within that population, using Tuson as example)
-8. Summarize Fst at synonymous vs nonsynonymous genic regions for each for pair of generations within a population:  
+10. Summarize Fst at synonymous vs nonsynonymous genic regions for each for pair of generations within a population:  
      [fst_synonymous_vs_NS.sh](fst_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [fst_synonymous_vs_NS.slurm](fst_synonymous_vs_NS.slurm) (batch job file for a single population USDA CERES slurm)  
      [fst_synonymous_vs_nonsynonymous.R](fst_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas for each gene)  
