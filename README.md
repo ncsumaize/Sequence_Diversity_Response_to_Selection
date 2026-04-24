@@ -3,13 +3,13 @@ Scripts to analyze DNA sequence variation in maize populations subjected to dire
 
 Analyses conducted in this order:
 
-1. Check sequencing depth on all samples with angsd:
+1. Check sequencing depth on all samples with angsd:  
      [Step1_Exp56_all_depth.sh](Step1_Exp56_all_depth.sh) (batch job for NCSU HPC using LSF) (FILENAME.md)  
-2. Perform initial PCA on all samples, this was used to identify outliers and for QC. After QC filtering, this step was run again later using only the samples included in final analysis and also used to generate the genetic covariance matrix among samples:
+2. Perform initial PCA on all samples, this was used to identify outliers and for QC. After QC filtering, this step was run again later using only the samples included in final analysis and also used to generate the genetic covariance matrix among samples:  
      [Step1_Exp56_all_PCA.sh](Step1_Exp56_all_PCA.sh) (batch job for NCSU HPC using LSF)
-3. Compute pairwise sequence diversity statistics (thetas) for all sites in each population:
+3. Compute pairwise sequence diversity statistics (thetas) for all sites in each population:  
      [Step2_gen_div_Thetas_Tuson.sh](Step2_gen_div_Thetas_Tuson.sh) (batch job for NCSU HPC using LSF, here we give example of the two generations for Tuson in one script. Other populations/generations used different scripts to use different sources of data)
-4. Compute average pairwise sequence diversity statistics (thetas) for all sites in each population:
+4. Compute average pairwise sequence diversity statistics (thetas) for all sites in each population:  
      [Step2_gen_div_Thetas_means.sh](Step2_gen_div_Thetas_means.sh) (batch job for NCSU HPC using LSF)
 5. Compute pairwise sequence diversity statistics (thetas) for candidate genes in each population:  
      [Thetas_Candidate_Genes.sh](Thetas_Candidate_Genes.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
