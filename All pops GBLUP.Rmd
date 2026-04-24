@@ -163,23 +163,3 @@ Write out the IDV vs GBLUP model comparisons
 ```{r}
 write.csv(vcs.df, file = "IDV vs GBLUP model comparisons.csv", row.names = F, quote = F)
 ```
-
-
-#Stuff I messed with, not run in final version:
-
-Quick heritability estimate from GBLUP
-
-Vg = summary(dta.gblup)$varcomp["vm(BAM_NAME, G.mat)", "component"]
-Ve = summary(dta.gblup)$varcomp["units!R", "component"]
-h2 = Vg/(Vg + Ve)
-h2
-
-
-
-Vg.i = summary(dta.iblup)$varcomp["BAM_NAME!BAM_NAME", "component"]
-Ve.i = summary(dta.iblup)$varcomp["units!R", "component"]
-h2.i = Vg.i/(Vg.i + Ve.i)
-h2.i
-
-IDV heritability estimates can be higher because it assumes that lines are sampled at random from one common population, ignoring the covariances and importantly, ignoring the population structure. Lines were actually sampled from multiple different populations, thus the variance component includes a large component of between-population variance.
-
