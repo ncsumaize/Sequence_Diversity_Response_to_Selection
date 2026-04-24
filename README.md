@@ -11,17 +11,17 @@ Analyses conducted in this order:
      [Step2_gen_div_Thetas_Tuson.sh](Step2_gen_div_Thetas_Tuson.sh) (batch job for NCSU HPC using LSF, here we give example of the two generations for Tuson in one script. Other populations/generations used different scripts to use different sources of data)
 4. Compute average pairwise sequence diversity statistics (thetas) for all sites in each population:  
      [Step2_gen_div_Thetas_means.sh](Step2_gen_div_Thetas_means.sh) (batch job for NCSU HPC using LSF)
-5. Compute pairwise sequence diversity statistics (thetas) for candidate genes in each population:  
+5.  Create Granges objects from B73 annotation GFF:  
+     [GFF_to_Granges.R](GFF_to_GRanges.R) (R script)
+6. Create Granges only for candidate genes:  
+     [Candidate_Gene_Granges.R](Candidate_Gene_GRanges.R) (R script) 
+7. Compute pairwise sequence diversity statistics (thetas) for candidate genes in each population:  
      [Thetas_Candidate_Genes.sh](Thetas_Candidate_Genes.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [Thetas_Candidate_Genes.slurm](Thetas_Candidate_Genes.slurm) (batch job file for a single population USDA CERES slurm)  
      [Thetas_Candidate_Genes.R](Thetas_Candidate_Genes.R) (R script executed with command line arguments for each population/generation to compute thetas for each gene)
-6.  Create simplified vcf for all variant positions (but no snp calls) and augment with Variant Effect Predictor information to later separate results between synonymous and nonsynonymous coding variants:  
+8.  Create simplified vcf for all variant positions (but no snp calls) and augment with Variant Effect Predictor information to later separate results between synonymous and nonsynonymous coding variants:  
      [Create_vcf_template_file.R](Create_vcf_template_file.R) (Rscript to create the vcf template)  
      [run_VEP.sh](run_VEP.sh) (bash shell script to run VEP and output updated vcf with annotation information
-7.  Create Granges objects from B73 annotation GFF:  
-     [GFF_to_Granges.R](GFF_to_GRanges.R) (R script)
-8. Create Granges only for candidate genes:  
-     [Candidate_Gene_Granges.R](Candidate_Gene_GRanges.R) (R script) 
 9. Compute pairwise sequence diversity statistics (thetas) for coding sequences and separating results for synonymous and non-synonymous sites:  
      [tP_synonymous_vs_NS.sh](tP_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [tP_synonymous_vs_NS.slurm](tP_synonymous_vs_NS.slurm) (batch job file for a single population USDA CERES slurm)  
