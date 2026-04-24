@@ -3,10 +3,14 @@ Scripts to analyze DNA sequence variation in maize populations subjected to dire
 
 Analyses conducted in this order:
 
-1. Check sequencing depth on all samples with angsd: [Step1_Exp56_all_depth.sh](Step1_Exp56_all_depth.sh) (batch job for NCSU HPC using LSF) (FILENAME.md)  
-2. Perform initial PCA on all samples, this was used to identify outliers and for QC. After QC filtering, this step was run again later using only the samples included in final analysis and also used to generate the genetic covariance matrix among samples: [Step1_Exp56_all_PCA.sh](Step1_Exp56_all_PCA.sh) (batch job for NCSU HPC using LSF)
-3. Compute pairwise sequence diversity statistics (thetas) for all sites in each population: [Step2_gen_div_Thetas_Tuson.sh](Step2_gen_div_Thetas_Tuson.sh) (batch job for NCSU HPC using LSF, here we give example of the two generations for Tuson in one script. Other populations/generations used different scripts to use different sources of data)
-4. Compute average pairwise sequence diversity statistics (thetas) for all sites in each population: [Step2_gen_div_Thetas_means.sh](Step2_gen_div_Thetas_means.sh) (batch job for NCSU HPC using LSF)
+1. Check sequencing depth on all samples with angsd:
+     [Step1_Exp56_all_depth.sh](Step1_Exp56_all_depth.sh) (batch job for NCSU HPC using LSF) (FILENAME.md)  
+2. Perform initial PCA on all samples, this was used to identify outliers and for QC. After QC filtering, this step was run again later using only the samples included in final analysis and also used to generate the genetic covariance matrix among samples:
+     [Step1_Exp56_all_PCA.sh](Step1_Exp56_all_PCA.sh) (batch job for NCSU HPC using LSF)
+3. Compute pairwise sequence diversity statistics (thetas) for all sites in each population:
+     [Step2_gen_div_Thetas_Tuson.sh](Step2_gen_div_Thetas_Tuson.sh) (batch job for NCSU HPC using LSF, here we give example of the two generations for Tuson in one script. Other populations/generations used different scripts to use different sources of data)
+4. Compute average pairwise sequence diversity statistics (thetas) for all sites in each population:
+     [Step2_gen_div_Thetas_means.sh](Step2_gen_div_Thetas_means.sh) (batch job for NCSU HPC using LSF)
 5. Compute pairwise sequence diversity statistics (thetas) for candidate genes in each population:  
      [Thetas_Candidate_Genes.sh](Thetas_Candidate_Genes.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [Thetas_Candidate_Genes.slurm](Thetas_Candidate_Genes.slurm) (batch job file for a single population USDA CERES slurm)  
@@ -15,7 +19,10 @@ Analyses conducted in this order:
      [tP_synonymous_vs_NS.sh](tP_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [tP_synonymous_vs_NS.slurm](tP_synonymous_vs_NS.slurm) (batch job file for a single population USDA CERES slurm)  
      [theta_synonymous_vs_nonsynonymous.R](theta_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas)  
-7. Compute Fst for each pair of generations within a population:  
+7. Compute Fst at genic regions for each pair of generations within a population:  
      [Step2_gen_div_Fst_Tuson_outer.sh](Step2_gen_div_Fst_Tuson_outer.sh) (batch job script to loop over chromosomes and submit "inner" batch jobs for analysis for each chromosome using Tuson population as an example)  
-     [Step2_gen_div_Fst_Tuson_inner.sh](Step2_gen_div_Fst_Tuson_inner.sh) (batch job for NCSU HPC using LSF, taking in chromosome number as argument and executing Fst analysis for a pair of generations within that population, using Tuson as example)  
-   
+     [Step2_gen_div_Fst_Tuson_inner.sh](Step2_gen_div_Fst_Tuson_inner.sh) (batch job for NCSU HPC using LSF, taking in chromosome number as argument and executing Fst analysis for a pair of generations within that population, using Tuson as example)
+8. Summarize Fst at synonymous vs nonsynonymous genic regions for each for pair of generations within a population:  
+     [fst_synonymous_vs_NS.sh](fst_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
+     [fst_synonymous_vs_NS.slurm](fst_synonymous_vs_NS.slurm) (batch job file for a single population USDA CERES slurm)  
+     [fst_synonymous_vs_nonsynonymous.R](fst_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas for each gene)  
