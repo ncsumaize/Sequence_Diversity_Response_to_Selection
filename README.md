@@ -32,4 +32,6 @@ Analyses conducted in this order:
 11. Summarize Fst at synonymous vs nonsynonymous genic regions for each for pair of generations within a population:  
      [fst_synonymous_vs_NS.sh](fst_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [fst_synonymous_vs_NS.slurm](fst_synonymous_vs_NS.slurm) (batch job file for a single population USDA CERES slurm)  
-     [fst_synonymous_vs_nonsynonymous.R](fst_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas for each gene)  
+     [fst_synonymous_vs_nonsynonymous.R](fst_synonymous_vs_nonsynonymous.R) (R script executed with command line arguments for each population/generation to compute thetas for each gene)
+12. Fit GBLUP model to all populations together using estimated genetic covariance matrix output form angsd pca step and line means from each environment:  
+     [All pops GBLUP.Rmd](All pops GBLUP.Rmd) (R markdown script, requires Asreml-R commercial package)
