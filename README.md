@@ -27,7 +27,7 @@ Analyses conducted in this order:
      [Step2_gen_div_Fst_Tuson_outer.sh](Step2_gen_div_Fst_Tuson_outer.sh) (batch job script to loop over chromosomes and submit "inner" batch jobs for analysis for each chromosome using Tuson population as an example)  
      [Step2_gen_div_Fst_Tuson_inner.sh](Step2_gen_div_Fst_Tuson_inner.sh) (batch job for NCSU HPC using LSF, taking in chromosome number as argument and executing Fst analysis for a pair of generations within that population, using Tuson as example)
 10. Create simplified vcf for all variant positions (but no snp calls) and augment with Variant Effect Predictor information to later separate results between synonymous and nonsynonymous coding variants:  
-     [Create_vcf_template_file.R](Create_vcf_template_file.R) (Rscript to create the vcf template)
+     [Create_vcf_template_file.R](Create_vcf_template_file.R) (Rscript to create the vcf template)  
      [run_VEP.sh] (bash shell script to run VEP and output updated vcf with annotation information    
 11. Summarize Fst at synonymous vs nonsynonymous genic regions for each for pair of generations within a population:  
      [fst_synonymous_vs_NS.sh](fst_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
