@@ -1,0 +1,753 @@
+---
+title: "Step1_PCA"
+author: "Eric Butoto"
+date: "2024-10-01"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+#Load libraries needed
+library(tidyverse)
+library(readr)
+library(ggrepel)
+library(NbClust)
+library(RColorBrewer)
+library(plotly)
+library(ggfortify)
+library(heatmaply)
+library(factoextra)
+library(cluster)
+```
+
+The goal here is to visualize the population structure of this study using PCA.  
+I created the covariance matrices using PCAngsd software and will read the resulting .cov results.
+https://github.com/Rosemeis/pcangsd
+
+Obtain population information. I want the Seed ID and which population and subpoulation it belongs to. 
+```{r}
+#Read in the df 
+Pop.info = read.csv("G:/My Drive/Butoto/PhD/Flowering study/Manuscript/Exp56_Pop_info.csv", header = T)
+
+#structure?
+str(Pop.info)
+
+#make the population into factor
+colnames(Pop.info)[2] = "Pop"
+colnames(Pop.info)[5] = "Sample"
+levels(as.factor(Pop.info$Pop))
+
+#Breeders named these subpopulations either cycles or generation so pick one for visualizing purpose.  
+Pop.info$Pop = ifelse(Pop.info$Pop == "Ki14xCML254 Early C1", "Ki14xCML254 Early G1", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Ki14xCML254 Early C11", "Ki14xCML254 Early G11", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Ki14xCML254 Early C3", "Ki14xCML254 Early G3", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Ki14xCML254 Early C5", "Ki14xCML254 Early G5", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Ki14xCML254 Early C9", "Ki14xCML254 Early G9", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Ki14xCML254 Late C1", "Ki14xCML254 Late G1", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Ki14xCML254 Late C3", "Ki14xCML254 Late G3", Pop.info$Pop)
+
+Pop.info$Pop = ifelse(Pop.info$Pop == "Suwan-1 C0", "Suwan-1 G0", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Suwan-1 C5", "Suwan-1 G5", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Tuson C0", "Tuson G0", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Tuson C10", "Tuson G10", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Tuxpeno C1", "Tuxpeno G1", Pop.info$Pop)
+Pop.info$Pop = ifelse(Pop.info$Pop == "Tuxpeno C5 BS28", "Tuxpeno G5", Pop.info$Pop)
+
+Pop.info$Pop = ifelse(Pop.info$Pop == "TropicS G3 NC", "TropicS G3", Pop.info$Pop)
+```
+
+**PCA for all individuals* 
+This is a PCA for all individuals. I want to assess population structure and remove individuals that are 
+potentially outliers or contaminats. 
+All the population together
+```{r}
+#Pop info
+head(Pop.info)
+
+#Read in the list that has the bam files which is how ANGSD read it. This ensures proper order. 
+Pop.all.list = read.table("Exp56_all_list.txt")
+Pop.all.list = as.data.frame(sapply(strsplit(Pop.all.list$V1,"/"), `[`, 9))
+colnames(Pop.all.list)[1] = "Names"
+
+#Remove .bam
+Pop.all.list = as.data.frame(sapply(strsplit(Pop.all.list$Names,"[.]"), `[`, 1))
+colnames(Pop.all.list)[1] = "Sample"
+
+#Left join to add population info (G0 and so on)
+Pop.all.list.final = left_join(Pop.all.list, Pop.info, by = "Sample")
+
+Pop.all.list.final$Pop = ifelse(Pop.all.list$Sample =="21CL2305-1_7", "Ki14xCML254 Early G11", Pop.all.list.final$Pop)
+Pop.all.list.final$Pop = ifelse(Pop.all.list$Sample =="21CL2231-2_8", "Ki14xCML254 Early G3", Pop.all.list.final$Pop)
+Pop.all.list.final$Pop = ifelse(Pop.all.list$Sample =="20CL0663-5", "NA", Pop.all.list.final$Pop)
+
+#Add identifier to those with NA
+cond.1 = grepl("^C0-", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.1, "Tuson G0",Pop.all.list.final$Pop )
+
+cond.2 = grepl("^C10-", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.2, "Tuson G10",Pop.all.list.final$Pop )
+
+cond.3 = grepl("^Ki14_", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.3, "Ki14",Pop.all.list.final$Pop )
+
+cond.4 = grepl("^B73_", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.4, "B73",Pop.all.list.final$Pop )
+
+cond.5 = grepl("^MP0", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.5, "French Inbred",Pop.all.list.final$Pop )
+
+cond.6 = grepl("^MT0", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.6, "French Inbred",Pop.all.list.final$Pop )
+
+cond.7 = grepl("^KiCML_F1", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.7, "Ki14xCML254 F1",Pop.all.list.final$Pop )	
+
+cond.8 = grepl("^CML254_", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.8, "CML254",Pop.all.list.final$Pop )
+
+cond.9 = grepl("^CML277_", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.9, "CML277",Pop.all.list.final$Pop )
+
+cond.10 = grepl("^FP0", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.10, "French Inbred",Pop.all.list.final$Pop )
+
+cond.11 = grepl("^FT", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.11, "French Inbred",Pop.all.list.final$Pop )
+
+cond.12 = grepl("^CML341_", Pop.all.list$Sample)
+Pop.all.list.final$Pop = ifelse(cond.12, "CML341",Pop.all.list.final$Pop )
+
+
+#PCA
+#Load matrix
+Pop.all.cov = as.matrix(read.table("Exp56_all_pca.cov"))
+
+#Eigenvector and values
+Pop.all.cov.e = eigen(Pop.all.cov)
+Pop.all.cov.v = as.data.frame(Pop.all.cov.e$vectors)
+
+#Add population information
+Pop.all.cov.v$Pop = Pop.all.list.final$Pop
+Pop.all.cov.v$Ind = Pop.all.list.final$Sample
+
+#How much the variance is explained by each pc?
+(Pop.all.cov.e$values[1]/sum(Pop.all.cov.e$values))*100
+(Pop.all.cov.e$values[2]/sum(Pop.all.cov.e$values))*100
+(Pop.all.cov.e$values[3]/sum(Pop.all.cov.e$values))*100
+
+#Graph
+#Highligt the inbreds
+highlight = Pop.all.cov.v[Pop.all.cov.v$Pop %in% c("B73", "CML10", "CML254", "CML258", "CML277", "CML341", "CML373", "Ki14", "Ki14xCML254 F1","TZi9", "TZi8"), ]
+
+
+ggplot(Pop.all.cov.v, aes(x= V1, y= V2, color = Pop)) + geom_point() + theme_classic() + xlab("PC1 (17%)") + ylab("PC2 (7%)") + scale_color_manual(values= c(
+                             "French Inbred"  = "#708238",
+                             "Ki14xCML254 Early G1" = "#ffc100", 
+                             "Ki14xCML254 Early G3" = "#ff9a00",
+                             "Ki14xCML254 Early G5"= "#ff7400",
+                             "Ki14xCML254 Early G9" = "#ff4d00", 
+                             "Ki14xCML254 Early G11" = "#ff0000", 
+                             "Ki14xCML254 Late G1" = "#3182bd", 
+                             "Ki14xCML254 Late G3" = "#9ecae1",
+                             "Suwan-1 G0" = "#be9b7b", 
+                             "Suwan-1 G5" = "#854442", 
+                             "TropicS G0" = "#66b2b2", 
+                             "TropicS G3 NC" = "#004c4c",
+                             "Tuson G0" = "#d896ff", 
+                             "Tuson G10" = "#800080", 
+                             "Tuxpeno G1"= "#ffb3b3",
+                             "Tuxpeno G5" = "#ea7d9a")) + geom_text_repel(data = highlight, aes(label = Pop), max.overlaps = 30)
+
+#Idenfy the potential outliers 
+
+test = ggplot(Pop.all.cov.v, aes(x= V1, y= V2, color = Pop)) + geom_point() + theme_classic() + xlab("PC1 (17%)") + ylab("PC2 (7%)") + geom_text(aes(label=rownames(Pop.all.cov.v)), size=4) +  scale_color_manual(values= c(
+                             "French Inbred"  = "#708238",
+                             "Ki14xCML254 Early G1" = "#ffc100", 
+                             "Ki14xCML254 Early G3" = "#ff9a00",
+                             "Ki14xCML254 Early G5"= "#ff7400",
+                             "Ki14xCML254 Early G9" = "#ff4d00", 
+                             "Ki14xCML254 Early G11" = "black", 
+                             "Ki14xCML254 Late G1" = "#3182bd", 
+                             "Ki14xCML254 Late G3" = "#9ecae1",
+                             "Suwan-1 G0" = "#be9b7b", 
+                             "Suwan-1 G5" = "#854442", 
+                             "TropicS G0" = "#66b2b2", 
+                             "TropicS G3 NC" = "#004c4c",
+                             "Tuson G0" = "#d896ff", 
+                             "Tuson G10" = "#800080", 
+                             "Tuxpeno G1"= "#ffb3b3",
+                             "Tuxpeno G5" = "#ea7d9a"))
+ggplotly(test)
+```
+
+List of potential outliers
+```{r}
+Exp56.all.pOutliers = c("705", "139", "164", "92", "114", "135", "142", "124", 
+                        "112", "163", "155", "100", "92", "93", "69", "185", 
+                        "111", "147", "88", "133", "113", "106", "109", "172", 
+                        "80", "141", "224", "634", "743", "99", "725", "743", 
+                        "353", "356", "413", "650", "386")
+
+Exp56.all.pOutliers = Pop.all.list.final[rownames(Pop.all.list.final) %in% Exp56.all.pOutliers, ]
+```
+
+
+Heatmap to assess outliers as well
+```{r}
+#Heatmap
+heatmap(Pop.all.cov, Rowv = NA, Colv = NA,symm = T, labRow = T)
+
+#Interactive 
+heatmaply(Pop.all.cov)
+```
+
+Convert my covariance matrix into a distance or correlation matrix
+```{r}
+#dist
+Exp56.all.dist = cov2cor(Pop.all.cov)
+Exp56.all.dist = dist(Exp56.all.dist, method = "euclidean")
+Exp56.all.dist.h = hclust(Exp56.all.dist, method = "ward.D2")
+
+#How many trees? 
+Exp56.all.dist.h.11 = cutree(Exp56.all.dist.h, k = 11)
+
+#Add groups 
+Exp56.all.dist.h.pop = Pop.all.list.final
+Exp56.all.dist.h.pop$k = Exp56.all.dist.h.11
+
+#is 9 okay?
+sil = silhouette(Exp56.all.dist.h.11, Exp56.all.dist)
+fviz_silhouette(sil)
+
+#Most occuring group in each cluster
+table(Exp56.all.dist.h.pop$k)
+```
+
+
+*PCA for each population seperately*
+
+Start with the F252 population
+```{r read in matrix}
+#Load matrix
+F252.cov = as.matrix(read.table("Exp56_F252_pca.cov"))
+
+#Eigenvector and values
+F252.cov.e = eigen(F252.cov)
+F252.cov.v = as.data.frame(F252.cov.e$vectors)
+
+#ANGSD keeps the order of the bam file that you feed it so use them to ensure that the order is kept.
+F252.list = read.table("F252_bam_list.txt")
+F252.list = as.data.frame(sapply(strsplit(F252.list$V1,"/"), `[`, 9))
+colnames(F252.list)[1] = "Names"
+F252.list = as.data.frame(sapply(strsplit(F252.list$Names,"[.]"), `[`, 1))
+colnames(F252.list)[1] = "Sample"
+
+F252.list$pop = c("G0", "Early", "Early", "Early", 
+                    "Early", "Late", "Late", "Late", "Late")
+
+#Add them to the cov 
+F252.cov.v$Sample = F252.list$Sample
+F252.cov.v$Pop = F252.list$pop
+
+#How much the variance is explained by each pc?
+(F252.cov.e$values[1]/sum(F252.cov.e$values))*100
+(F252.cov.e$values[2]/sum(F252.cov.e$values))*100
+(F252.cov.e$values[3]/sum(F252.cov.e$values))*100
+(F252.cov.e$values[4]/sum(F252.cov.e$values))*100
+
+#Plot it 
+ggplot(F252.cov.v, aes(x= V1, y= V2, colour = Pop, label = Sample)) + geom_point() + theme_classic() + xlab("PC1 (35%)") + ylab("PC2 (10%)") + geom_text_repel()
+
+#What does the relationship matrix look like? See if there are any individuals that need to be removed. 
+heatmap(F252.cov, Rowv = NA, Colv = NA, symm = T, labRow = F252.cov.v$Sample, labCol = F252.cov.v$Sample)
+```
+
+MBS population
+```{r read in matrix}
+#Load matrix
+MBS.cov = as.matrix(read.table("Exp56_MBS_pca.cov"))
+
+#ANGSD keeps the order of the bam file that you feed it so use them to ensure that the order is kept.
+MBS.list = read.table("MBS_bam_list.txt")
+MBS.list = as.data.frame(sapply(strsplit(MBS.list$V1,"/"), `[`, 9))
+colnames(MBS.list)[1] = "Names"
+MBS.list = as.data.frame(sapply(strsplit(MBS.list$Names,"[.]"), `[`, 1))
+colnames(MBS.list)[1] = "Sample"
+
+MBS.list$Pop = c("Early", "Early", "G0", "Early", 
+                    "Early", "Late", "Late", "Late", "Late")
+
+#Eigenvector and values
+MBS.cov.e = eigen(MBS.cov)
+MBS.cov.v = as.data.frame(MBS.cov.e$vectors)
+
+MBS.cov.v$Sample = MBS.list$Sample
+MBS.cov.v$Pop = MBS.list$Pop
+
+#How much the variance is explained by each pc?
+(MBS.cov.e$values[1]/sum(MBS.cov.e$values))*100
+(MBS.cov.e$values[2]/sum(MBS.cov.e$values))*100
+(MBS.cov.e$values[3]/sum(MBS.cov.e$values))*100
+(MBS.cov.e$values[4]/sum(MBS.cov.e$values))*100
+
+#Plot it 
+ggplot(MBS.cov.v, aes(x= V1, y= V2, colour = Pop, label = Sample)) + geom_point() + theme_classic() + xlab("PC1 (30%)") + ylab("PC2 (10%)") + geom_text_repel()
+
+#What does the relationship matrix look like? See if there are any individuals that need to be removed. 
+heatmap(MBS.cov, Rowv = NA, Colv = NA,symm = T, labRow = MBS.cov.v$Sample, labCol = MBS.cov.v$Sample)
+```
+
+
+Ki14xCML254 population 
+```{r read in matrix and plot it }
+#Pop info 
+Ki14xCML254.info = Pop.info[grepl("^Ki14xCML254 |Ki14|CML254",Pop.info$Pop), ]
+
+#Use the -b bam list fed into ANGSD to ensure that the order is kept. 
+Ki14xCML254.list = read.table("Ki14xCML254_bam_list_final.txt")
+Ki14xCML254.list = as.data.frame(sapply(strsplit(Ki14xCML254.list$V1,"/"), `[`, 9))
+colnames(Ki14xCML254.list)[1] = "Names"
+#Remove .bam
+Ki14xCML254.list = as.data.frame(sapply(strsplit(Ki14xCML254.list$Names,"[.]"), `[`, 1))
+colnames(Ki14xCML254.list)[1] = "Sample"
+
+#Left join to add population info (G0 and so on)
+Ki14xCML254.list.info = left_join(Ki14xCML254.list, Ki14xCML254.info, by = "Sample")
+Ki14xCML254.list.info$Pop = ifelse(Ki14xCML254.list.info$Sample == "21CL2305-1_7", "Ki14xCML254 Early G11", Ki14xCML254.list.info$Pop)
+Ki14xCML254.list.info$Pop = ifelse(Ki14xCML254.list.info$Sample == "KiCML_F1_4", "KiCML F1", Ki14xCML254.list.info$Pop)
+Ki14xCML254.list.info$Pop = ifelse(Ki14xCML254.list.info$Sample == "CML254_4", "CML254", Ki14xCML254.list.info$Pop)
+Ki14xCML254.list.info$Pop = ifelse(Ki14xCML254.list.info$Sample == "Ki14_4", "Ki14", Ki14xCML254.list.info$Pop)
+
+#PCA
+#Load matrix
+Ki14xCML254.cov = as.matrix(read.table("Exp56_Ki14xCML254_final_pca.cov"))
+
+#Eigenvector and values
+Ki14xCML254.cov.e = eigen(Ki14xCML254.cov)
+Ki14xCML254.cov.v = as.data.frame(Ki14xCML254.cov.e$vectors)
+
+#Add population information
+Ki14xCML254.cov.v$Sample = Ki14xCML254.list.info$Sample
+Ki14xCML254.cov.v$Pop = Ki14xCML254.list.info$Pop
+
+#How much the variance is explained by each pc?
+(Ki14xCML254.cov.e$values[1]/sum(Ki14xCML254.cov.e$values))*100
+(Ki14xCML254.cov.e$values[2]/sum(Ki14xCML254.cov.e$values))*100
+(Ki14xCML254.cov.e$values[3]/sum(Ki14xCML254.cov.e$values))*100
+(Ki14xCML254.cov.e$values[4]/sum(Ki14xCML254.cov.e$values))*100
+
+#Graph
+highlight211 = Ki14xCML254.cov.v[Ki14xCML254.cov.v$Pop %in% c( "Ki14", "CML254", "KiCML F1"), ]
+
+#Graph
+col1 = c('#1b9e77','#d95f02', '#7570b3', '#e7298a', '#66a61e', 
+                '#e6ab02', '#a6761d') 
+ggplot(Ki14xCML254.cov.v, aes(x= V1, y= V2, colour = Pop, label = Pop)) + geom_point() + theme_classic() + xlab("PC1 (14%)") + ylab("PC2 (1%)") +  scale_color_manual(values= c("Ki14xCML254 Early G1" = "#ffc100", 
+                             "Ki14xCML254 Early G3" = "#ff9a00",
+                             "Ki14xCML254 Early G5"= "#ff7400",
+                             "Ki14xCML254 Early G9" = "#ff4d00", 
+                             "Ki14xCML254 Early G11" = "black", 
+                             "Ki14xCML254 Late G1" = "#3182bd", 
+                             "Ki14xCML254 Late G3" = "#9ecae1")) + geom_text_repel(data = highlight211, aes(label = Pop), max.overlaps = 30)
+
+#Heatmap
+heatmap(Ki14xCML254.cov, Rowv = NA, Colv = NA, labRow = Ki14xCML254.cov.v$Pop, labCol = Ki14xCML254.cov.v$Pop)
+heatmap(Ki14xCML254.cov, Rowv = NA, Colv = NA, labRow = Ki14xCML254.cov.v$Sample, labCol = Ki14xCML254.cov.v$Pop)
+
+#How about we access each subpopulation by itself? 
+#There are a couple of potential outliers
+
+Ki14xCML254.cov2 = Ki14xCML254.cov
+colnames(Ki14xCML254.cov2) = Ki14xCML254.list.info$Pop
+rownames(Ki14xCML254.cov2) = Ki14xCML254.list.info$Sample
+
+#Get Early C1  
+Ki14xCML254.C1.ind = grep("Early G1$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.C1.mat=Ki14xCML254.cov2[Ki14xCML254.C1.ind, Ki14xCML254.C1.ind]
+heatmap(Ki14xCML254.C1.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+
+#Get Early C3  
+Ki14xCML254.C3.ind = grep("Early G3$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.C3.mat=Ki14xCML254.cov2[Ki14xCML254.C3.ind, Ki14xCML254.C3.ind]
+heatmap(Ki14xCML254.C3.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+
+#Get Early C5 
+Ki14xCML254.C5.ind = grep("Early G5$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.C5.mat=Ki14xCML254.cov2[Ki14xCML254.C5.ind, Ki14xCML254.C5.ind]
+heatmap(Ki14xCML254.C5.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+
+#Get Early C9 
+Ki14xCML254.C9.ind = grep("Early G9$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.C9.mat=Ki14xCML254.cov2[Ki14xCML254.C9.ind, Ki14xCML254.C9.ind]
+heatmap(Ki14xCML254.C9.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+
+#Get Early C11 
+Ki14xCML254.C11.ind = grep("Early G11$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.C11.mat=Ki14xCML254.cov2[Ki14xCML254.C11.ind, Ki14xCML254.C11.ind]
+heatmap(Ki14xCML254.C11.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+
+summary(diag(Ki14xCML254.C11.mat))
+summary(as.vector(Ki14xCML254.C11.mat[upper.tri(Ki14xCML254.C11.mat)]))
+
+which(Ki14xCML254.C11.mat==min(Ki14xCML254.C11.mat), arr.ind = T)
+which(Ki14xCML254.C11.mat==max(Ki14xCML254.C11.mat), arr.ind = T)
+which(Ki14xCML254.C11.mat==min(Ki14xCML254.C11.mat), arr.ind = T)
+
+#Get Early C11 
+Ki14xCML254.C11.ind = grep("Early G11$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.C11.mat=Ki14xCML254.cov2[Ki14xCML254.C11.ind, Ki14xCML254.C11.ind]
+heatmap(Ki14xCML254.C11.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+
+summary(diag(C11.mat))
+summary(as.vector(Ki14xCML254.C11.mat[upper.tri(Ki14xCML254.C11.mat)]))
+
+summary(as.vector(Ki14xCML254.C11.mat[upper.tri(Ki14xCML254.C11.mat)]))
+
+which(C11.mat==min(Ki14xCML254.C11.mat), arr.ind = T)
+which(C11.mat==max(Ki14xCML254.C11.mat), arr.ind = T)
+
+#Get Late C3 
+Ki14xCML254.LC3.ind = grep("Late G3$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.LC3.mat=Ki14xCML254.cov2[Ki14xCML254.LC3.ind, Ki14xCML254.LC3.ind]
+heatmap(Ki14xCML254.LC3.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+
+#Get Late C1 
+Ki14xCML254.LC1.ind = grep("Late G1$", colnames(Ki14xCML254.cov2))
+Ki14xCML254.LC1.mat=Ki14xCML254.cov2[Ki14xCML254.LC1.ind, Ki14xCML254.LC1.ind]
+heatmap(Ki14xCML254.LC1.mat, Rowv = NA, Colv = NA, labRow = T, symm = T)
+```
+
+TropicS population
+```{r}
+#TropicS info
+TropicS.info = Pop.info[grepl("^TropicS|TZ|CML277|CML341|CML10|CML258|CML373", Pop.info$Pop), ]
+
+#Read the bams list
+TropicS.list = read.table("TropicS_bam_list_final.txt")
+TropicS.list = as.data.frame(sapply(strsplit(TropicS.list$V1,"/"), `[`, 9))
+colnames(TropicS.list)[1] = "Names"
+
+#Remove .bam
+TropicS.list = as.data.frame(sapply(strsplit(TropicS.list$Names,"[.]"), `[`, 1))
+colnames(TropicS.list)[1] = "Sample"
+
+#Left join to add population info (G0 and so on)
+TropicS.list.info = left_join(TropicS.list, TropicS.info, by = "Sample")
+TropicS.list.info$Pop = ifelse(TropicS.list.info$Sample == "CML277_5", "CML277",TropicS.list.info$Pop)
+TropicS.list.info$Pop = ifelse(TropicS.list.info$Sample == "CML341_7", "CML341",TropicS.list.info$Pop)
+
+
+#PCA
+#Load matrix
+TropicS.cov = as.matrix(read.table("Exp56_TropicS_final_pca.cov"))
+
+#Eigenvector and values
+TropicS.cov.e = eigen(TropicS.cov)
+TropicS.cov.v = as.data.frame(TropicS.cov.e$vectors)
+
+#Add population information
+TropicS.cov.v$Sample = TropicS.list.info$Sample
+TropicS.cov.v$Pop = TropicS.list.info$Pop
+
+#How much the variance is explained by each pc?
+(TropicS.cov.e$values[1]/sum(TropicS.cov.e$values))*100
+(TropicS.cov.e$values[2]/sum(TropicS.cov.e$values))*100
+(TropicS.cov.e$values[3]/sum(TropicS.cov.e$values))*100
+(TropicS.cov.e$values[4]/sum(TropicS.cov.e$values))*100
+
+#Graph
+highlight22 = TropicS.cov.v[TropicS.cov.v$Pop %in% c( "CML10", "CML254", "CML258", "CML277", "CML341", "CML373", "TZi9", "TZi8"), ]
+
+ggplot(TropicS.cov.v, aes(x= V1, y= V2, colour = Pop, label = Pop)) + geom_point() + theme_classic() + xlab("PC1 (10%)") + ylab("PC2 (1%)") + scale_color_manual(values= c("TropicS G0" = "#66b2b2", 
+                             "TropicS G3 NC" = "#004c4c")) + geom_text_repel(data = highlight22, aes(label = Pop), max.overlaps = 30)
+
+#Create a heat map
+heatmap(TropicS.cov, Rowv = NA, Colv = NA,symm = T, labRow = TropicS.cov.v$Pop, labCol = TropicS.cov.v$Pop)
+```
+
+Suwan-1 population
+```{r}
+#Suwan-1 info
+Suwan1.info = Pop.info[grepl("^Suwan",Pop.info$Pop), ]
+
+#Read the bams list
+Suwan1.list = read.table("Suwan-1_bam_list.txt")
+Suwan1.list = as.data.frame(sapply(strsplit(Suwan1.list$V1,"/"), `[`, 9))
+colnames(Suwan1.list)[1] = "Names"
+
+#Remove .bam
+Suwan1.list = as.data.frame(sapply(strsplit(Suwan1.list$Names,"[.]"), `[`, 1))
+colnames(Suwan1.list)[1] = "Sample"
+
+#Left join to add population info (G0 and so on)
+Suwan1.list = left_join(Suwan1.list, Suwan1.info, by = "Sample")
+
+#PCA
+#Load matrix
+Suwan1.cov = as.matrix(read.table("Exp56_Suwan-1_pca.cov"))
+
+#Eigenvector and values
+Suwan1.cov.e = eigen(Suwan1.cov)
+Suwan1.cov.v = as.data.frame(Suwan1.cov.e$vectors)
+
+#Add population information
+Suwan1.cov.v$Indi = Suwan1.list$Sample
+Suwan1.cov.v$Pop = Suwan1.list$Pop
+
+#How much the variance is explained by each pc?
+(Suwan1.cov.e$values[1]/sum(Suwan1.cov.e$values))*100
+(Suwan1.cov.e$values[2]/sum(Suwan1.cov.e$values))*100
+(Suwan1.cov.e$values[3]/sum(Suwan1.cov.e$values))*100
+(Suwan1.cov.e$values[4]/sum(Suwan1.cov.e$values))*100
+
+#Graph
+ggplot(Suwan1.cov.v, aes(x= V1, y= V2, colour = Pop, label = Pop)) + geom_point() + theme_classic() + xlab("PC1 (14%)") + ylab("PC2 (1%)")
+```
+
+Tuson population
+```{r}
+#Tuson info
+Tuson.info = Pop.info[grepl("^Tuson",Pop.info$Pop), ]
+#Tuson$Sample = ifelse(grepl("^C", Tuson$Sample), paste0(Tuson$Sample, "_"), Tuson$Sample)
+Tuson.info$Sample = gsub("[()]", "_", Tuson.info$Sample)
+Tuson.info$Sample = gsub("_$", "", Tuson.info$Sample)
+
+Tuson.info = Tuson.info %>% select(Sample, Pop)
+
+#Read the bams list
+Tuson.list = read.table("Tuson_bam_list_final.txt")
+Tuson.list = as.data.frame(sapply(strsplit(Tuson.list$V1,"/"), `[`, 9))
+colnames(Tuson.list)[1] = "Names"
+
+#Remove .bam
+Tuson.list = as.data.frame(sapply(strsplit(Tuson.list$Names,"[.]"), `[`, 1))
+colnames(Tuson.list)[1] = "Sample"
+
+#Left join to add population info (G0 and so on)
+Tuson.list = left_join(Tuson.list, Tuson.info, by = "Sample")
+
+#PCA
+#Load matrix
+Tuson.cov = as.matrix(read.table("Exp56_Tuson_final_pca.cov"))
+
+#Eigenvector and values
+Tuson.cov.e = eigen(Tuson.cov)
+Tuson.cov.v = as.data.frame(Tuson.cov.e$vectors)
+
+#Add population information
+Tuson.cov.v$Indi = Tuson.list$Sample
+Tuson.cov.v$Pop = Tuson.list$Pop
+
+#How much the variance is explained by each pc?
+(Tuson.cov.e$values[1]/sum(Tuson.cov.e$values))*100
+(Tuson.cov.e$values[2]/sum(Tuson.cov.e$values))*100
+(Tuson.cov.e$values[3]/sum(Tuson.cov.e$values))*100
+(Tuson.cov.e$values[4]/sum(Tuson.cov.e$values))*100
+
+#Graph
+ggplot(Tuson.cov.v, aes(x= V1, y= V2, colour = Pop, label = Pop)) + geom_point() + theme_classic() + xlab("PC1 (13%)") + ylab("PC2 (1%)")
+
+ggplotly(ggplot(Tuson.cov.v, aes(x= V1, y= V2, colour = Indi)) + geom_point() + theme_classic() + xlab("PC1 (13%)") + ylab("PC2 (1%)"))
+
+#Create a heat map
+heatmap(Tuson.cov, Rowv = NA, Colv = NA,symm = T)
+
+#How about we access each subpopulation by itself? 
+Tuson.cov2 = Tuson.cov
+colnames(Tuson.cov2) = Tuson.list$Pop
+rownames(Tuson.cov2) = Tuson.list$Sample
+```
+
+Tuxpeno population
+```{r}
+#Tuson info
+Tuxpeno.info = Pop.info[grepl("^Tuxpeno",Pop.info$Pop), ]
+
+#Read the bams list
+Tuxpeno.list = read.table("Tuxpeno_bam_list.txt")
+Tuxpeno.list = as.data.frame(sapply(strsplit(Tuxpeno.list$V1,"/"), `[`, 9))
+colnames(Tuxpeno.list)[1] = "Names"
+
+#Remove .bam
+Tuxpeno.list = as.data.frame(sapply(strsplit(Tuxpeno.list$Names,"[.]"), `[`, 1))
+colnames(Tuxpeno.list)[1] = "Sample"
+
+#Left join to add population info (G0 and so on)
+Tuxpeno.list = left_join(Tuxpeno.list, Tuxpeno.info, by = "Sample")
+
+#PCA
+#Load matrix
+Tuxpeno.cov = as.matrix(read.table("Exp56_Tuxpeno_pca.cov"))
+
+#Eigenvector and values
+Tuxpeno.cov.e = eigen(Tuxpeno.cov)
+Tuxpeno.cov.v = as.data.frame(Tuxpeno.cov.e$vectors)
+
+#Add population information
+Tuxpeno.cov.v$Indi = Tuxpeno.list$Sample
+Tuxpeno.cov.v$Pop = Tuxpeno.list$Pop
+
+#How much the variance is explained by each pc?
+(Tuxpeno.cov.e$values[1]/sum(Tuxpeno.cov.e$values))*100
+(Tuxpeno.cov.e$values[2]/sum(Tuxpeno.cov.e$values))*100
+(Tuxpeno.cov.e$values[3]/sum(Tuxpeno.cov.e$values))*100
+(Tuxpeno.cov.e$values[4]/sum(Tuxpeno.cov.e$values))*100
+
+#Graph
+ggplot(Tuxpeno.cov.v, aes(x= V1, y= V2, colour = Pop, label = Pop)) + geom_point() + theme_classic() + xlab("PC1 (8%)") + ylab("PC2 (1%)")
+
+#heatmap
+heatmap(Tuxpeno.cov, Rowv = NA, Colv = NA,symm = T, labRow = Tuxpeno.cov.v$Pop, labCol = Tuxpeno.cov.v$Pop)
+```
+
+
+Final PCA for all populations
+```{r}
+#Load the bam file associated with it
+Exp56.list.final = read.table("Exp56_all_list_final.txt")
+Exp56.list.final = as.data.frame(sapply(strsplit(Exp56.list.final$V1,"/"), `[`, 9))
+colnames(Exp56.list.final)[1] = "Names"
+
+#Remove .bam
+Exp56.list.final = as.data.frame(sapply(strsplit(Exp56.list.final$Names,"[.]"), `[`, 1))
+colnames(Exp56.list.final)[1] = "Sample"
+
+#Remove 20CL0663-5 and indi-352
+#1 and 648
+Exp56.list.final.2 = as.data.frame(Exp56.list.final[!Exp56.list.final$Sample %in% c("20CL0663-5", "indi_352"), ])
+colnames(Exp56.list.final.2)[1] = "Sample"
+
+Exp56.list.final.3 = left_join(Exp56.list.final.2, Pop.all.list.final, by = "Sample")
+
+#PCA
+
+#Load matrix
+Exp56.final.cov = as.matrix(read.table("Exp56_all_final_pca.cov"))
+Exp56.final.cov.mod = Exp56.final.cov[-c(1, 648),-c(1, 648)]
+#Eigenvector and values
+Exp56.final.cov.e = eigen(Exp56.final.cov.mod)
+Exp56.final.cov.v = as.data.frame(Exp56.final.cov.e$vectors)
+
+#Add population information
+Exp56.final.cov.v$Indi = Exp56.list.final.3$Sample
+Exp56.final.cov.v$Pop = Exp56.list.final.3$Pop
+
+#How much the variance is explained by each pc?
+(Exp56.final.cov.e$values[1]/sum(Exp56.final.cov.e$values))*100
+(Exp56.final.cov.e$values[2]/sum(Exp56.final.cov.e$values))*100
+
+#Graph
+#Highligt the inbreds
+highlight.2 = Exp56.final.cov.v[Exp56.final.cov.v$Pop %in% c("B73", "CML10", "CML254", "CML258", "CML277", "CML341", "CML373", "Ki14", "Ki14xCML254 F1","TZi9", "TZi8"), ]
+
+
+ggplot(Exp56.final.cov.v, aes(x= V1, y= V2, color = Pop)) + geom_point() + theme_classic() + xlab("PC1 (18%)") + ylab("PC2 (6%)") + scale_color_manual(values= c(
+                             "French Inbred"  = "#708238",
+                             "Ki14xCML254 Early G1" = "#ffc100", 
+                             "Ki14xCML254 Early G3" = "#ff9a00",
+                             "Ki14xCML254 Early G5"= "#ff7400",
+                             "Ki14xCML254 Early G9" = "#ff4d00", 
+                             "Ki14xCML254 Early G11" = "#ff0000", 
+                             "Ki14xCML254 Late G1" = "#3182bd", 
+                             "Ki14xCML254 Late G3" = "#9ecae1",
+                             "Suwan-1 G0" = "#be9b7b", 
+                             "Suwan-1 G5" = "#854442", 
+                             "TropicS G0" = "#66b2b2", 
+                             "TropicS G3 NC" = "#004c4c",
+                             "Tuson G0" = "#d896ff", 
+                             "Tuson G10" = "#800080", 
+                             "Tuxpeno G1"= "#ffb3b3",
+                             "Tuxpeno G5" = "#ea7d9a")) + geom_text_repel(data = highlight.2, aes(label = Pop))
+
+test2 = ggplot(Exp56.final.cov.v, aes(x= V1, y= V2, color = Indi)) + geom_point() + theme_classic() + xlab("PC1 (17%)") + ylab("PC2 (7%)") + scale_color_manual(values= c(
+                             "French Inbred"  = "#708238",
+                             "Ki14xCML254 Early G1" = "#ffc100", 
+                             "Ki14xCML254 Early G3" = "#ff9a00",
+                             "Ki14xCML254 Early G5"= "#ff7400",
+                             "Ki14xCML254 Early G9" = "#ff4d00", 
+                             "Ki14xCML254 Early G11" = "#ff0000", 
+                             "Ki14xCML254 Late G1" = "#3182bd", 
+                             "Ki14xCML254 Late G3" = "#9ecae1",
+                             "Suwan-1 G0" = "#be9b7b", 
+                             "Suwan-1 G5" = "#854442", 
+                             "TropicS G0" = "#66b2b2", 
+                             "TropicS G3 NC" = "#004c4c",
+                             "Tuson G0" = "#d896ff", 
+                             "Tuson G10" = "#800080", 
+                             "Tuxpeno G1"= "#ffb3b3",
+                             "Tuxpeno G5" = "#ea7d9a"))
+ggplotly(test2)
+```
+
+
+PCA of all without Tuxpeno
+```{r}
+#Load the bam file associated with it
+Exp56.list.final.updated = read.table("Exp56_all_list_final_updated_geno.txt")
+Exp56.list.final.updated = as.data.frame(sapply(strsplit(Exp56.list.final.updated$V1,"/"), `[`, 9))
+colnames(Exp56.list.final.updated)[1] = "Names"
+
+#Remove .bam
+Exp56.list.final.updated = as.data.frame(sapply(strsplit(Exp56.list.final.updated$Names,"[.]"), `[`, 1))
+colnames(Exp56.list.final.updated)[1] = "Sample"
+
+
+#Add additional pop information
+Exp56.list.final.4 = left_join(Exp56.list.final.updated, Pop.all.list.final, by = "Sample")
+
+#Remove a couple of individuals we don't need
+#21MX1648-3
+#21CL2185-5
+#21CL2186-2
+Exp56.list.final.4 = as.data.frame(Exp56.list.final.4[!Exp56.list.final.4$Sample %in% c("21MX1648-3", "21CL2185-5", "21CL2186-2"), ])
+
+#PCA
+#Load matrix
+Exp56.final.updated.cov = as.matrix(read.table("Exp56_all_final_updated_pca.cov"))
+Exp56.final.updated.cov = Exp56.final.updated.cov[-c(1, 2, 357),-c(1,2,357)]
+
+#Eigenvector and values
+Exp56.final.updated.cov.e = eigen(Exp56.final.updated.cov)
+Exp56.final.updated.cov.v = as.data.frame(Exp56.final.updated.cov.e$vectors)
+
+
+
+#Add population information
+Exp56.final.updated.cov.v$Indi = Exp56.list.final.4$Sample
+Exp56.final.updated.cov.v$Pop = Exp56.list.final.4$Pop
+
+#How much the variance is explained by each pc?
+(Exp56.final.updated.cov.e$values[1]/sum(Exp56.final.updated.cov.e$values))*100
+(Exp56.final.updated.cov.e$values[2]/sum(Exp56.final.updated.cov.e$values))*100
+
+highlight.2 = Exp56.final.updated.cov.v[Exp56.final.updated.cov.v$Pop %in% c("B73", "CML10", "CML254", "CML258", "CML277", "CML341", "CML373", "Ki14", "Ki14xCML254 F1","TZi9", "TZi8"), ]
+
+#Plot it
+#svg(filename = "Figure_1.svg", width = 12, height = 10,pointsize = 12)
+ggplot(Exp56.final.updated.cov.v, aes(x= V1, y= V2, color = Pop)) + geom_point() + theme_classic() + xlab("PC1 (20%)") + ylab("PC2 (8%)") + scale_color_manual(values= c(
+                             "French Inbred"  = "#666666",
+                             "Ki14xCML254 Early G1" = "#fee090", 
+                             "Ki14xCML254 Early G3" = "#fdae61",
+                             "Ki14xCML254 Early G5"= "#f46d43",
+                             "Ki14xCML254 Early G9" = "#d73027", 
+                             "Ki14xCML254 Early G11" = "#a50026", 
+                             "Ki14xCML254 Late G1" = "#abd9e9", 
+                             "Ki14xCML254 Late G3" = "#4575b4",
+                             "Suwan-1 G0" = "#E395EB", 
+                             "Suwan-1 G5" = "#CD00EA", 
+                             "TropicS G0" = "#a1d99b", 
+                             "TropicS G3" = "#31a354",
+                             "Tuson G0" = "#BF7417FF", 
+                             "Tuson G10" = "#784116FF")) + geom_text_repel(data = highlight.2, aes(label = Pop), box.padding = 0.5)
+#dev.off()
+
+```
+
+
+
+
+
+
+
+
