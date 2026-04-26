@@ -1,0 +1,965 @@
+---
+title: "Step 2"
+author: "Eric Butoto"
+date: "2024-08-23"
+output: html_document
+---
+
+```{r}
+#load libraries
+library(tidyverse)
+library(ggpubr)
+library(asreml)
+library(asremlPlus)
+library(data.table)
+library(ggpubr)
+```
+
+
+Load the phenotypic data
+```{r load the data}
+#I cleaned this data set
+Exp56.all.clean = read.csv("../Step_1_Pheno/Exp56_Pheno_updated_final.csv")
+
+#Get rid of Tuxpeno and Ki14xCML254 C7. 
+#We got a bad source of Tuxpeno from PI station and Ki14xCML254 was not sequenced. 
+Exp56.all.clean = Exp56.all.clean[!grepl("^Tuxpeno", Exp56.all.clean$MATERIAL) , ]
+Exp56.all.clean = Exp56.all.clean[!Exp56.all.clean$MATERIAL == "Ki14xCML254 Early G7", ]
+
+#Drop level
+Exp56.all.clean = droplevels(Exp56.all.clean)
+
+#Structure?
+str(Exp56.all.clean)
+
+##Let's change the variables
+Exp56.all.clean = Exp56.all.clean %>% mutate(EHT = as.integer(EHT), 
+                               PHT = as.integer(PHT), 
+                               LOC = as.factor(LOC),
+                               ENV = as.factor(ENV),
+                               PLOT = as.factor(PLOT), 
+                               YEAR = as.factor(YEAR),
+                               MATERIAL = as.factor(MATERIAL), 
+                               BLOCK = as.factor(BLOCK), 
+                               SEED_ID = as.factor(SEED_ID), 
+                               REP = as.factor(REP), 
+                               ROW = as.factor(ROW), 
+                               COL = as.factor(COL), 
+                               PLANTING_DATE = as.Date(PLANTING_DATE, "%m/%d/%Y"),
+                               PHT_m = PHT/100, 
+                               EHT_m = EHT/100, 
+                               ENVYEAR = factor(paste0(ENV, YEAR)), 
+                               POPULATION = as.factor(POPULATION)) %>% arrange(ENVYEAR)
+```
+
+Distribution of traits of interest
+```{r distr}
+par(mfrow = c(1, 1)) 
+for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "PHT_m", "EHT_m")) {
+hist(Exp56.all.clean[Exp56.all.clean$ENV == "NC", trait], main = trait,  xlab = trait, col = "pink")
+}
+
+#IA
+par(mfrow = c(1, 1)) 
+for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "PHT_m", "EHT_m")) {
+hist(Exp56.all.clean[Exp56.all.clean$ENV == "IA", trait], main = trait,  xlab = trait, col = "#00FF66FF")
+}
+
+#MX
+par(mfrow = c(1, 1)) 
+for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "PHT_m", "EHT_m")) {
+hist(Exp56.all.clean[Exp56.all.clean$ENV == "MX", trait], main = trait,  xlab = trait, col = "orange")
+}
+```
+
+The first to do is to test whether there is variation among the populations. 
+Let us fit a simple model, a bare one and I will build from it to more complex ones. 
+```{r model 1}
+#Simple model for traits of interest across all locations 
+mod.1 = function(data, trait){
+f = as.formula(paste(trait, "~1 + POPULATION"))
+mod = asreml(fixed = f, random = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR + POPULATION:ENVYEAR + POPULATION:SEED_ID, 
+               residual = ~units, na.action = na.method(y = "omit", x = "omit"), data = data)
+print(summary(mod))
+
+print(wald(mod))
+}
+
+
+#Make a list for the following traits
+mod.1.results = list()
+for (trait in c("DTA", "GDD_DTA_cumsum", "DTS", "GDD_DTS_cumsum", "ASI", "GDD_ASI_cumsum", "PHT_m", "EHT_m")) {
+  mod.1.results[[paste(trait)]] = mod.1(Exp56.all.clean, trait)
+}
+```
+
+Test difference residual variance structures and select the best model
+```{r best model}
+#First thing is to create a factor to seperate experimental lines and checks
+Exp56.all.clean$indicator = ifelse(grepl("G",  Exp56.all.clean$POPULATION), as.character(Exp56.all.clean$POPULATION), paste0("z", Exp56.all.clean$POPULATION))
+Exp56.all.clean$indicator = as.factor(Exp56.all.clean$indicator)
+
+levels(Exp56.all.clean$indicator)
+
+#Homogenous residual structure
+#AIC: 65414.73
+#BIC: 65627.02
+#Remove those with only one genotype in the population such as F252 Early G1 and MBS Early G1. Actually just 
+#remove MBS and F252 because they have 2 lines in each so it doesn't make sense to calculate variance
+summary(asreml(fixed = GDD_DTS_cumsum ~ 1 + indicator, random = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR+ indicator:ENVYEAR + at(indicator, c(6:13, 19:24)):SEED_ID + at(indicator, c(6:13, 19:24)):SEED_ID:ENVYEAR , residual = ~id(units), na.action = na.method(y = "omit", x = "omit"), data = Exp56.all.clean, workspace="258mb"))
+
+#Heterogenous residual structure
+#AIC: 65127.72
+#BIC: 65374.24
+summary(asreml(fixed = GDD_DTS_cumsum ~ 1 + indicator, random = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR+ indicator:ENVYEAR + at(indicator, c(6:13, 19:24)):SEED_ID + at(indicator, c(6:13, 19:24)):SEED_ID:ENVYEAR, residual = ~dsum(~id(units)|ENVYEAR), na.action = na.method(y = "omit", x = "omit"), data = Exp56.all.clean, workspace="258mb"))
+```
+
+Here is the model 1 to use to assess the change in phenotypic variance over generations of selection
+Use at() as conditional factor to Population which has particular levels (subpopulation), this will estimate separate subpopulation variance
+```{r proper model}
+#Model
+mod.2 = asreml(fixed = GDD_DTS_cumsum ~ 1 + indicator, random = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR+ indicator:ENVYEAR + at(indicator, c(6:13, 19:24)):SEED_ID + at(indicator, c(6:13, 19:24)):SEED_ID:ENVYEAR, residual = ~dsum(~id(units)|ENVYEAR), na.action = na.method(y = "omit", x = "omit"), data = Exp56.all.clean, workspace="258mb")
+
+#summary 
+summary(mod.2)
+
+#Get the variance components
+mod.2.var = as.data.frame(mod.2[["vparameters"]])
+mod.2.var= rownames_to_column(mod.2.var, "term")
+colnames(mod.2.var)[2] = "Variance"
+#population genetic variance
+mod.2.var.pop = mod.2.var[grepl("\\ID$", mod.2.var$term), ]
+#Remove the at and keep only population names 
+mod.2.var.pop$term = str_extract(mod.2.var.pop$term, "(?<=, )[^(]+(?=\\))")
+
+
+#Obtain variance for each pop and for the traits of interest  
+Exp56.Pop.gvar = function(df, trait){
+f = as.formula(paste(trait, "~ indicator"))
+mod = asreml(fixed = f, random =~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR+ indicator:ENVYEAR + at(indicator, c(6:13, 19:24)):SEED_ID + at(indicator, c(6:13, 19:24)):SEED_ID:ENVYEAR, residual = ~dsum(~id(units)|ENVYEAR), na.action = na.method(y = "omit", x = "omit"), data = df, workspace="258mb")
+
+
+#Get the variance components
+mod.var = as.data.frame(mod[["vparameters"]])
+mod.var= rownames_to_column(mod.var, "Pop")
+colnames(mod.var)[2] = "Var"
+#population genetic variance
+mod.var = mod.var[grepl("\\ID$", mod.var$Pop), ]
+#Remove the at and keep only population names 
+mod.var$Pop = str_extract(mod.var$Pop, "(?<=, )[^(]+(?=\\))")
+#rename column names so that it has trait in it
+mod.var = mod.var %>% rename(!!paste0(trait,'_var') := Var)
+return(mod.var)
+}
+
+#Test one
+Exp56.Pop.gvar(Exp56.all.clean, "DTS")
+
+Exp56.gvar.POP.list = list()
+for (trait in c("GDD_DTA_cumsum", "DTA", "GDD_DTS_cumsum", "DTS", "GDD_ASI_cumsum", "ASI", "EHT_m", "PHT_m")){
+Exp56.gvar.POP.list[[paste(trait)]] = Exp56.Pop.gvar(Exp56.all.clean, trait)
+}
+Exp56.Pop.gvar.df = cbind(Exp56.gvar.POP.list$GDD_DTA_cumsum, Exp56.gvar.POP.list$DTA, Exp56.gvar.POP.list$GDD_DTS_cumsum, Exp56.gvar.POP.list$DTS, 
+                          Exp56.gvar.POP.list$GDD_ASI_cumsum, Exp56.gvar.POP.list$ASI, Exp56.gvar.POP.list$EHT_m, Exp56.gvar.POP.list$PHT_m)
+
+
+Exp56.Pop.gvar.df = Exp56.Pop.gvar.df[-c(3, 5,7,9,11, 13, 15, 17)]
+
+
+#save it 
+#write.csv(Exp56.Pop.gvar.df, "Exp56_pop_gvariance.csv", row.names = F)
+```
+
+
+Estimate heritability for each enviroment
+Use it to assess if any environments should be considered being removed.
+Calculate a simple h2 for each location over two years using Cullis estimator (Cullis et al. 2006 )
+```{r h2}
+#Calculate a h2, using Cullis estimator for each location and each trait, 
+#no LOC effect because I am fitting for each location.
+h2.env = function(data, env, trait){
+data.sub = data[data$ENV == env, ]
+f = as.formula(paste(trait, "~1"))
+mod = asreml(fixed = f, random = ~ YEAR*REP + BLOCK:REP:YEAR + SEED_ID + SEED_ID:YEAR, na.action = na.method(y = "omit", x = "omit"), data = data.sub)
+
+summary(mod)
+
+#pred
+pred = predict(mod, classify = "SEED_ID", data = data.sub)
+avsed = pred$avsed
+
+var.comps = summary(mod)$varcomp
+Vg = var.comps["SEED_ID", "component"]
+h2 = 1-((avsed^2)/(2*Vg))
+print(paste("h2 for ", trait, "is ", round(h2, 2)))
+return(h2)
+}
+
+#Test one
+h2.env(Exp56.all.clean, "MX", "DTS")
+h2.env(Exp56.all.clean, "IA", "PHT_m")
+
+#Get all the traits 
+h2.env.results = list()
+for (env in c("NC", "IA", "MX")) {
+ for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "EHT_m", "PHT_m")){
+   h2.env.results[[paste(env, trait)]] = h2.env(Exp56.all.clean, env, trait)
+ }
+}
+
+#Create a df
+h2.env.results = as.data.frame(do.call(rbind, h2.env.results))
+h2.env.results = rownames_to_column(h2.env.results, "ENV_TRAIT")
+```
+
+Graph the results of each environment
+```{r}
+#Let's graph the results of the heritability
+h2.env.results = h2.env.results %>% separate(ENV_TRAIT, into = c("ENV", "TRAIT"), sep = " ", convert = FALSE)
+
+h2.env.results %>% group_by(ENV, TRAIT) %>% summarize(Mean_trait = mean(overall), .groups = "drop") %>%
+ggplot(aes(x = ENV , y = Mean_trait, fill = ENV)) + geom_bar(stat = "identity", position = "dodge") + theme_minimal() + facet_wrap(~TRAIT) +  labs(title = "Average entry mean h2",
+x = "ENV", 
+y = "h2", 
+fill = "YEAR")
+```
+
+Calculate overall heritability for each trait
+```{r}
+h2.trait = function(data, trait){
+f = as.formula(paste(trait, "~1"))
+mod = asreml(fixed = f, random = ~ ENVYEAR + REP:ENVYEAR+ BLOCK:REP:ENVYEAR + SEED_ID + SEED_ID:ENVYEAR, residual = ~dsum(~id(units)|ENVYEAR), na.action = na.method(x = "omit"), data = data, workspace="98mb")
+
+print(summary(mod))
+
+#pred
+pred = predict(mod, classify = "SEED_ID", data = data, workspace="398mb")
+avsed = pred$avsed
+
+var.comps = summary(mod)$varcomp
+Vg = var.comps["SEED_ID", "component"]
+h2 = 1-((avsed^2)/(2*Vg))
+print(paste("h2 for ", trait, "is ", round(h2, 2)))
+return(h2)
+}
+
+#Test one
+h2.trait(Exp56.all.clean, "DTS")
+
+h2.trait.results = list()
+ for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "EHT_m", "PHT_m")){
+   h2.trait.results[[trait]] = h2.trait(Exp56.all.clean, trait)
+ }
+
+h2.trait.results = as.data.frame(do.call(rbind, h2.trait.results))
+h2.trait.results = rownames_to_column(h2.trait.results, "TRAIT")
+
+#Let's graph the results of the heritability
+h2.trait.results %>% 
+ggplot(aes(x = TRAIT , y = overall, fill = TRAIT)) + geom_bar(stat = "identity", position = "dodge") + theme_minimal() + labs(title = "Average entry mean h2",
+x = "TRAIT", 
+y = "h2")
+```
+
+Estimate BLUEs for each subpopulation
+```{r}
+Exp56.BLUEs.pop = function(df, trait){
+f = as.formula(paste(trait, "~ POPULATION"))
+mod = asreml(fixed = f, random = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR + POPULATION:ENVYEAR + POPULATION:SEED_ID + POPULATION:SEED_ID:ENVYEAR, residual = ~dsum(~id(units)|ENVYEAR), na.action = na.method(y = "omit", x = "omit"), data = df, workspace="950mb", maxit = 25, trace = F)
+
+#pred
+pred = predict(mod, classify = "POPULATION", sed = TRUE, 
+               data = df, pworkspace="950mb")
+#Get actual estimates and rename column names so that it has trait in it
+BLUEs = as.data.frame(pred$pvals) %>% rename(!!paste0(trait,'_BLUEs') := predicted.value, 
+                        !!paste0(trait,'_BLUEs_SE') := std.error)
+
+#get SED full matrix
+SED = as.matrix(pred$sed)
+colnames(SED) = BLUEs$POPULATION
+rownames(SED) = BLUEs$POPULATION
+
+return(list(BLUEs = BLUEs, SED = SED))
+}
+
+#Test one
+Exp56.BLUEs.pop(Exp56.all.clean, "DTS")
+
+#Get population BLUEs for traits (I will do DTS and DTA because I want to be able to see days instead of just GDD)
+Exp56.BLUEs.POP.list = list()
+Exp56.SED.POP.list = list()
+for (trait in c("GDD_DTA_cumsum", "DTA", "GDD_DTS_cumsum", "DTS", "GDD_ASI_cumsum", "ASI", "EHT_m", "PHT_m")){
+result = Exp56.BLUEs.pop(Exp56.all.clean, trait)
+   
+Exp56.BLUEs.POP.list[[trait]] = result$BLUEs
+Exp56.SED.POP.list[[trait]] = result$SED
+ }
+
+#Full join all traits into a single file
+Exp56.BLUEs.POP.results = Reduce(full_join, Exp56.BLUEs.POP.list)
+Exp56.BLUEs.POP.results = Exp56.BLUEs.POP.results %>% select(-status)
+  
+for (trait in names(Exp56.SED.POP.list)){
+assign(paste0("Exp56.SED.POP.results_", trait), Exp56.SED.POP.list[[trait]], envir = .GlobalEnv)
+}
+
+#Save it 
+#write.csv(Exp56.BLUEs.POP.results, "Exp56_Pop_BLUEs.csv", row.names = F)
+```
+
+Estimate genotype or line mean across all environment
+```{r}
+Exp56.BLUEs.geno.all = function(df, trait){
+f = as.formula(paste(trait, "~ SEED_ID"))
+mod = asreml(fixed = f, random = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR + SEED_ID:ENVYEAR, residual = ~dsum(~id(units)|ENVYEAR), na.action = na.method(y = "omit", x = "omit"), data = df, workspace="950mb", maxit = 25, trace = F)
+
+#pred
+pred = predict(mod, classify = "SEED_ID", sed = TRUE, 
+               data = df, pworkspace="950mb")
+BLUEs = pred$pvals
+BLUEs = BLUEs %>% mutate(SEED_ID = as.character(SEED_ID)) %>% 
+                 rename(!!paste0(trait,'_BLUEs') := predicted.value, 
+                        !!paste0(trait,'_BLUEs_SE') := std.error)
+return(BLUEs)
+}
+
+
+#Test one
+Exp56.BLUEs.geno.all(Exp56.all.clean, "DTS")
+
+#Get population BLUEs for traits (I will do DTS and DTA because I want to be able to see days instead of just GDD)
+Exp56.means.geno.results = list()
+ for (trait in c("GDD_DTA_cumsum", "DTA", "GDD_DTS_cumsum", "DTS", "GDD_ASI_cumsum", "ASI", "EHT_m", "PHT_m")){
+   Exp56.means.geno.results[[paste(trait)]] = Exp56.BLUEs.geno.all(Exp56.all.clean, trait)
+ }
+
+#Do call and clean it up 
+Exp56.BLUEs.geno = cbind(Exp56.means.geno.results$GDD_DTA_cumsum,Exp56.means.geno.results$DTA, Exp56.means.geno.results$GDD_DTS_cumsum, Exp56.means.geno.results$DTS,  Exp56.means.geno.results$GDD_ASI_cumsum, Exp56.means.geno.results$ASI, Exp56.means.geno.results$EHT_m, Exp56.means.geno.results$PHT_m)
+
+Exp56.BLUEs.geno = Exp56.BLUEs.geno[-c(4,5,8,9, 12, 13, 16, 17,20, 21, 24, 25, 28, 29, 32)]
+
+#Add population info
+Pop.info = Exp56.all.clean %>% select(SEED_ID, POPULATION) %>% unique()
+
+#merge
+Exp56.BLUEs.geno = left_join(Pop.info, Exp56.BLUEs.geno)
+
+##Save it 
+#write.csv(Exp56.BLUEs.geno, "Exp56_BLUEs_All_Env.csv", row.names = FALSE)
+```
+
+Create graphs
+```{r}
+#Define the specific populations to keep
+Pop = c("F252 Late G24","F252 Late G18", "F252 Early G1","F252 Early G18","F252 Early G24",
+        "MBS847 Late G24", "MBS847 Late G18", "MBS847 Early G1", "MBS847 Early G18", "MBS847 Early G24",
+        "Ki14xCML254 Late G3", "Ki14xCML254 Late G1","Ki14xCML254 Early G1", "Ki14xCML254 Early G3", 
+        "Ki14xCML254 Early G5", "Ki14xCML254 Early G9", "Ki14xCML254 Early G11","Suwan-1 Early G0", 
+        "Suwan-1 Early G5", "TropicS Early G0", "TropicS Early G3", "Tuson Early G0", "Tuson Early G10") 
+Pop.2 = c("F252", "MBS847", "Ki14xCML254","Suwan-1", "TropicS", "Tuson") 
+Gen = c("Late G24","Late G18", "Late G3", "Late G1", "Early G1","Early G18","Early G24",
+        "Early G1", "Early G0", "Early G3", 
+        "Early G5", "Early G9", "Early G11", "Early G10")  
+
+#Filter the data to keep only the specified populations
+Exp56.BLUEs.geno.2 = Exp56.BLUEs.geno[Exp56.BLUEs.geno$POPULATION %in% Pop, ]
+
+#Create subpopulation column
+Exp56.BLUEs.geno.2 = Exp56.BLUEs.geno.2 %>% separate(POPULATION, into = c("Population", "Generation"), sep = " ", extra = "merge")
+
+#as factor 
+Exp56.BLUEs.geno.2$Population = factor(Exp56.BLUEs.geno.2$Population, levels = Pop.2)
+Exp56.BLUEs.geno.2$Generation = factor(Exp56.BLUEs.geno.2$Generation, levels = unique(Gen))
+
+
+#Plot the GDD_DTA data
+A = ggplot(Exp56.BLUEs.geno.2, aes(x = Generation, y = GDD_DTA_cumsum_BLUEs, fill = Population)) +  geom_boxplot() + 
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") + 
+  theme_minimal() + theme(axis.title.x = element_blank(), axis.text.x=element_blank())
+ 
+
+
+#Plot the GDD_DTS data
+B = ggplot(Exp56.BLUEs.geno.2, aes(x = Generation, y = GDD_DTS_cumsum_BLUEs, fill = Population)) +
+  geom_boxplot() + 
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") + 
+  theme_minimal() + theme(axis.text.x = element_text(angle = 45, hjust = 1), legend.position = "none") 
+
+#svg("GDD_DTA.svg", width = 10, height = 8)
+ggarrange(A, legend = "none", nrow = 2)
+#dev.off()
+
+#svg("GDD_DTS.svg", width = 10, height = 8)
+ggarrange(B, legend = "none", nrow = 2)
+#dev.off()
+
+  
+#Plot the GDD_ASI data
+C = ggplot(Exp56.BLUEs.geno.2, aes(x = Generation, y = GDD_ASI_cumsum_BLUEs, fill = Population)) +
+  geom_boxplot() + 
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") + 
+  theme_minimal() + theme(axis.title.x = element_blank(), axis.text.x=element_blank())
+
+ggarrange(B,C, legend = "none", nrow = 2)
+
+#Plot the PHT data
+D = ggplot(Exp56.BLUEs.geno.2, aes(x = Generation, y = PHT_m_BLUEs, fill = Population)) +
+  geom_boxplot() + 
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") + 
+  theme_minimal() + theme(axis.title.x = element_blank(), axis.text.x=element_blank())
+
+#Plot the EHT data
+E = ggplot(Exp56.BLUEs.geno.2, aes(x = Generation, y = EHT_m_BLUEs, fill = Population)) +
+  geom_boxplot() + 
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") + 
+  theme_minimal() + theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+#svg("ASI_PHT_EHT.svg", width = 12, height = 12)
+ggarrange(C, D, E, legend = "none", nrow = 4)
+#dev.off()
+```
+
+Recreate the same graph but with lines
+```{r}
+#Create new df to be safe
+Exp56.BLUEs.geno.3 = Exp56.BLUEs.geno.2
+Exp56.BLUEs.geno.3$POPULATION = paste0(Exp56.BLUEs.geno.3$Population, " ", Exp56.BLUEs.geno.3$Generation)
+
+#Get population mean
+pop.all.means = Exp56.BLUEs.geno.3 |> group_by(POPULATION) |>
+  summarize_if(is.numeric, mean, na.rm = T)
+
+#Create Pop, Direction, and Gen columns
+pop.all.means2 = pop.all.means  |>
+  mutate(
+    Pop = case_when(
+      grepl("F252", POPULATION) ~ "F252",
+      grepl("MBS", POPULATION) ~ "MBS",
+      grepl("Ki14xCML254", POPULATION) ~ "Ki14xCML254",
+      grepl("Suwan-1", POPULATION) ~ "Suwan-1",
+      grepl("TropicS", POPULATION) ~ "TropicS",
+      grepl("Tuson", POPULATION) ~ "Tuson",
+      NA ~ "OTHER"),
+    Direction = case_when(
+      grepl("Early", POPULATION) ~ "Early",
+      grepl("Late", POPULATION) ~ "Late",
+      NA ~ "OTHER"),
+    Gen = as.numeric(sub("G", "", (str_extract(POPULATION, "G[0-9]+"))))
+    )
+#Subset to only first and last generations of each population
+pop.all.means3 = pop.all.means2 |>
+  filter(!is.na(Gen)) 
+
+end.pops.init = pop.all.means3 |>
+  group_by(Pop, Direction)  |>
+  slice_min(Gen)|>
+  select(Pop, Direction, Start_Gen = Gen, GDD_DTS_Init = GDD_DTS_cumsum_BLUEs)|>
+  filter(Start_Gen != 18)
+
+end.pops.last = pop.all.means3 |>
+  group_by(Pop, Direction) |>
+  slice_max(Gen)|>
+  select(Pop, Direction, Ending_Gen = Gen, GDD_DTS_Ending = GDD_DTS_cumsum_BLUEs) 
+
+end.pops.init.FR = end.pops.init |>
+  filter(Pop %in% c("F252", "MBS") ) |>
+  mutate(Start_Gen = 1,
+         Direction = "Late")
+
+end.pops.init2 = bind_rows(end.pops.init, end.pops.init.FR)
+
+end.pops = merge(end.pops.init2, end.pops.last, by = c("Pop", "Direction")) |>
+  distinct() 
+
+svg("All_env_RtS_DTS.svg", width = 14, height = 8)
+ggplot(end.pops, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Pop, shape = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Pop, shape = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Pop, linetype = Direction)) + xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+dev.off()
+
+```
+
+
+
+
+
+Use ASReml-plus to test the difference between the populations 
+https://cran.r-project.org/web/packages/asremlPlus/asremlPlus.pdf
+Start with DTA
+```{r}
+#Same model as before
+Exp56.pop.GDD_DTA_cumsum = asreml(fixed = GDD_DTA_cumsum ~ POPULATION, random = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR + POPULATION:SEED_ID + POPULATION:ENVYEAR + POPULATION:SEED_ID:ENVYEAR, residual = ~dsum(~id(units)|ENVYEAR), na.action = na.method(y = "omit", x = "omit"), data = Exp56.all.clean)
+
+#Make asrtest object to store components of the asreml model
+Exp56.pop.GDD_DTA_cumsum.asrt = as.asrtests(Exp56.pop.GDD_DTA_cumsum)
+
+#Predict
+Exp56.pop.GDD_DTA_cumsum.pred = predict(Exp56.pop.GDD_DTA_cumsum, classify = "POPULATION", sed = TRUE, 
+                                data = Exp56.all.clean, pworkspace="950mb")
+
+#This is from an example in the vignette
+#if(getASRemlVersionLoaded(nchar = 1) == "3")
+      Exp56.pop.GDD_DTA_cumsum.preds =  Exp56.pop.GDD_DTA_cumsum.pred$pvals
+      Exp56.pop.GDD_DTA_cumsum.sed = Exp56.pop.GDD_DTA_cumsum.pred$sed
+      Exp56.pop.GDD_DTA_cumsum.vcov = NULL
+      Exp56.pop.GDD_DTA_cumsum.wald = Exp56.pop.GDD_DTA_cumsum.asrt$wald.tab
+      den.df = Exp56.pop.GDD_DTA_cumsum.wald[match("POPULATION", rownames(Exp56.pop.GDD_DTA_cumsum.wald)), "denDF"]
+      
+      
+Exp56.pop.GDD_DTA_cumsum.diffs = allDifferences(predictions = Exp56.pop.GDD_DTA_cumsum.preds,
+                              classify = "POPULATION",
+                              sed = Exp56.pop.GDD_DTA_cumsum.sed, vcov = Exp56.pop.GDD_DTA_cumsum.vcov, tdf = den.df,
+                              sortFactor = "POPULATION", decreasing = TRUE)
+
+#head
+head(Exp56.pop.GDD_DTA_cumsum.diffs$LSD)
+head(Exp56.pop.GDD_DTA_cumsum.diffs$differences)
+head(Exp56.pop.GDD_DTA_cumsum.diffs$p.differences)
+
+#levels of pop
+levels(Exp56.all.clean$POPULATION)
+
+#p.differences: A matrix containing p-values for all pairwise differences between the predictions; each p-value is #computed as the probability of a t-statistic as large as or larger than
+#the observed difference divided by its standard error. The degrees of freedom of the t distribution for computing it #are computed as the denominator degrees of freedom of the F value for
+#the fixed term, if available; otherwise, the degrees of freedom stored in the attribute tdf are
+#used; the matrix should be of the same size as that for differences.
+
+#Separate it
+Exp56.pop.GDD_DTA_cumsum.diffs.pvals = Exp56.pop.GDD_DTA_cumsum.diffs$p.differences
+
+#Keep only pop
+Pop = c("F252 Late G24","F252 Late G18", "F252 Early G1","F252 Early G18","F252 Early G24","MBS847 Late G24", "MBS847 Late G18", "MBS847 Early G1", "MBS847 Early G18", "MBS847 Early G24","Ki14xCML254 Late G3", "Ki14xCML254 Late G1","Ki14xCML254 Early G1", "Ki14xCML254 Early G3", "Ki14xCML254 Early G5", "Ki14xCML254 Early G9", "Ki14xCML254 Early G11","Suwan-1 Early G0", "Suwan-1 Early G5", "TropicS Early G0", "TropicS Early G3", "Tuson Early G0", "Tuson Early G10")  
+
+Exp56.pop.GDD_DTA_cumsum.diffs.pvals = Exp56.pop.GDD_DTA_cumsum.diffs.pvals[Pop,Pop]
+diag(Exp56.pop.GDD_DTA_cumsum.diffs.pvals) = 1
+
+Exp56.pop.GDD_DTA_cumsum.diffs.pvals.2 =Exp56.pop.GDD_DTA_cumsum.diffs.pvals
+
+Exp56.pop.GDD_DTA_cumsum.diffs.pvals.2[upper.tri(Exp56.pop.GDD_DTA_cumsum.diffs.pvals.2)] = NA
+
+#Visualize it
+pheatmap::pheatmap(Exp56.pop.GDD_DTA_cumsum.diffs.pvals.2, 
+                  display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+
+#Find populations 
+#Create function to grep the names 
+Exp56.pop.GDD_DTA_cumsum.diffs.pvals = as.matrix(Exp56.pop.GDD_DTA_cumsum.diffs.pvals)
+
+#French populations
+French.pdiff =  Exp56.pop.GDD_DTA_cumsum.diffs.pvals[c(1:10),c(1:10)]
+pheatmap::pheatmap(French.pdiff, 
+                  display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+
+
+#TropicS, Tuson, and Suwan
+rest.pop = Exp56.pop.GDD_DTA_cumsum.diffs.pvals[c(11:23),c(11:23)]
+pheatmap::pheatmap(rest.pop, 
+                  display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+```
+
+Write a loop to go through the various traits of interest 
+```{r}
+traits=c("GDD_DTA_cumsum", "DTA", "GDD_DTS_cumsum", "DTS", "GDD_ASI_cumsum", "ASI", "EHT_m", "PHT_m")
+
+#List to store the results 
+diff.results = list()
+
+for (trait in traits) {
+  mod.f = as.formula(paste(trait, "~ POPULATION"))
+  random.effects = ~ ENVYEAR + REP:ENVYEAR + BLOCK:REP:ENVYEAR + POPULATION:SEED_ID +    POPULATION:ENVYEAR + POPULATION:SEED_ID:ENVYEAR
+  residual.f = ~ dsum(~id(units) | ENVYEAR)
+  
+  model = asreml(fixed = mod.f, 
+                 random = random.effects, 
+                 residual = residual.f, 
+                 na.action = na.method(y = "omit", x = "omit"), 
+                 data = Exp56.all.clean, 
+                 workspace = "950mb", 
+                 maxit = 25, 
+                 trace = FALSE)
+  
+  #Make asrtest object to store components of the asreml model
+  asrt = as.asrtests(model)
+  
+  #Prediction
+  preds = predict(model, classify = "POPULATION", sed = TRUE, 
+                  data = Exp56.all.clean, pworkspace = "950mb")
+  
+  #Extract the necessary components
+  pvals = preds$pvals
+  sed = preds$sed
+  wald = asrt$wald.tab
+  den.df = wald[match("POPULATION", rownames(wald)), "denDF"]
+  
+  #Calculate differences
+  diffs = allDifferences(predictions = pvals,
+                           classify = "POPULATION",
+                           sed = sed, 
+                           vcov = NULL, 
+                           tdf = den.df,
+                           sortFactor = "POPULATION", 
+                           decreasing = TRUE)
+  
+  #Extract p-values from the pairwise comparisons
+  pvals.matrx = diffs$p.differences
+  diag(pvals.matrx) = 1
+  
+  #Store the results for this trait
+  diff.results[[trait]] = pvals.matrx
+}
+
+#Get GDD DTA
+GDD.DTA.diff.pvals = diff.results$GDD_DTA_cumsum
+GDD.DTA.diff.pvals = GDD.DTA.diff.pvals[Pop,Pop]
+
+#Visualize it
+pheatmap::pheatmap(GDD.DTA.diff.pvals, 
+                  display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+
+#Get GDD DTS
+GDD.DTS.diff.pvals = diff.results$GDD_DTS_cumsum
+GDD.DTS.diff.pvals = GDD.DTS.diff.pvals[Pop,Pop]
+
+#Visualize it
+pheatmap::pheatmap(GDD.DTS.diff.pvals, 
+                   display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+
+#Get GDD ASI
+GDD.ASI.diff.pvals = diff.results$GDD_ASI_cumsum
+GDD.ASI.diff.pvals = GDD.ASI.diff.pvals[Pop,Pop]
+
+#Visualize it
+pheatmap::pheatmap(GDD.ASI.diff.pvals, 
+                  display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+
+#Get PHT
+GDD.PHT.diff.pvals = diff.results$PHT_m
+GDD.PHT.diff.pvals = GDD.PHT.diff.pvals[Pop,Pop]
+
+#Visualize it
+pheatmap::pheatmap(GDD.PHT.diff.pvals, 
+                  display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+
+#Get EHT
+GDD.EHT.diff.pvals = diff.results$EHT_m
+GDD.EHT.diff.pvals = GDD.EHT.diff.pvals[Pop,Pop]
+
+#Visualize it
+pheatmap::pheatmap(GDD.EHT.diff.pvals, 
+                  display_numbers = TRUE, 
+                  cluster_rows = FALSE, 
+                  cluster_cols = FALSE, 
+                  na_col = "white")
+```
+
+
+Genotype (or line) mean separated by environments
+```{r}
+Exp56.BLUEs.line = function(data, trait, env){
+data.sub = data[data$ENV == env, ]
+f = as.formula(paste(trait, "~ SEED_ID"))
+mod = asreml(fixed = f, random = ~ YEAR*REP + BLOCK:REP:YEAR + SEED_ID:YEAR, na.action = na.method(y = "omit", x = "omit"), data = data.sub)
+
+#pred
+pred = predict(mod, classify = "SEED_ID", data = data.sub)
+#Get actual estimates and rename column names so that it has trait in it
+BLUEs = as.data.frame(pred$pvals) %>% rename(!!paste0(trait,'_BLUEs') := predicted.value, 
+                        !!paste0(trait,'_BLUEs_SE') := std.error)
+BLUEs = BLUEs[-4]
+return(BLUEs)
+}
+
+#Test one
+Exp56.BLUEs.line(Exp56.all.clean, "DTS", "NC")
+
+#NC
+Exp56.means.lines.results.NC = list()
+ for (trait in c("GDD_DTA_cumsum", "DTA", "GDD_DTS_cumsum", "DTS", "GDD_ASI_cumsum", "ASI", "EHT_m", "PHT_m")){
+   Exp56.means.lines.results.NC[[paste(env, trait)]] = Exp56.BLUEs.line(Exp56.all.clean, trait, "NC")
+ }
+Exp56.means.lines.NC = reduce(Exp56.means.lines.results.NC, full_join, by = "SEED_ID")
+Exp56.means.lines.NC = Exp56.means.lines.NC[!is.na(Exp56.means.lines.NC$GDD_DTA_cumsum_BLUEs), ]
+
+#Attach population information
+Pop.info = Exp56.all.clean %>% select(SEED_ID, POPULATION) %>% unique()
+
+Exp56.means.lines.NC = left_join(Pop.info, Exp56.means.lines.NC, by = c("SEED_ID"))
+
+Exp56.means.lines.NC$ENV = "NC"
+
+#save it 
+#write.csv(Exp56.means.lines.NC, "Exp56_NC_BLUEs_line.csv", row.names = F)
+
+#IA
+Exp56.means.lines.results.IA = list()
+ for (trait in c("GDD_DTA_cumsum", "DTA", "GDD_DTS_cumsum", "DTS", "GDD_ASI_cumsum", "ASI", "EHT_m", "PHT_m")){
+   Exp56.means.lines.results.IA[[paste(env, trait)]] = Exp56.BLUEs.line(Exp56.all.clean, trait, "IA")
+ }
+Exp56.means.lines.IA = reduce(Exp56.means.lines.results.IA, full_join, by = "SEED_ID")
+#add pop info and save it
+Exp56.means.lines.IA = left_join(Pop.info, Exp56.means.lines.IA, by = c("SEED_ID"))
+
+Exp56.means.lines.IA$ENV = "IA"
+#write.csv(Exp56.means.lines.IA, "Exp56_IA_BLUEs_line.csv", row.names = F)
+
+
+#MX
+Exp56.means.lines.results.MX = list()
+ for (trait in c("GDD_DTA_cumsum", "DTA", "GDD_DTS_cumsum", "DTS", "GDD_ASI_cumsum", "ASI", "EHT_m", "PHT_m")){
+   Exp56.means.lines.results.MX[[paste(env, trait)]] = Exp56.BLUEs.line(Exp56.all.clean, trait, "MX")
+ }
+#Add pop info and save it
+Exp56.means.lines.MX = reduce(Exp56.means.lines.results.MX, full_join, by = "SEED_ID")
+
+Exp56.means.lines.MX = left_join(Pop.info, Exp56.means.lines.MX, by = c("SEED_ID"))
+
+Exp56.means.lines.MX$ENV = "MX"
+#write.csv(Exp56.means.lines.MX, "Exp56_MX_BLUEs_line.csv", row.names = F)
+```
+
+
+
+Bind all the rows 
+```{r}
+#environments all together
+Exp56.lines.all.env = bind_rows(Exp56.means.lines.NC, Exp56.means.lines.IA, Exp56.means.lines.MX)
+```
+
+Create Pop, Direction, and Gen columns
+```{r}
+all.envs = Exp56.lines.all.env
+
+
+#Make a function to obtain mean 
+pop.env.means = all.envs |> group_by(POPULATION, ENV) |>
+  summarize_if(is.numeric, mean, na.rm = T)
+```
+
+Create Pop, Direction, and Gen columns
+```{r}
+pop.env.means2 = pop.env.means  |>
+  mutate(
+    Pop = case_when(
+      grepl("F252", POPULATION) ~ "F252",
+      grepl("MBS", POPULATION) ~ "MBS",
+      grepl("Ki14xCML254", POPULATION) ~ "Ki14xCML254",
+      grepl("Suwan-1", POPULATION) ~ "Suwan-1",
+      grepl("TropicS", POPULATION) ~ "TropicS",
+      grepl("Tuson", POPULATION) ~ "Tuson",
+      NA ~ "OTHER"),
+    Direction = case_when(
+      grepl("Early", POPULATION) ~ "Early",
+      grepl("Late", POPULATION) ~ "Late",
+      NA ~ "OTHER"),
+    Gen = as.numeric(sub("G", "", (str_extract(POPULATION, "G[0-9]+"))))
+    )
+
+```
+
+Subset to only first and last generations of each population
+```{r}
+pop.env.means3 = pop.env.means2 |>
+  filter(!is.na(Gen)) 
+
+terminal.pops.init = pop.env.means3 |>
+  group_by(Pop, Direction)  |>
+  slice_min(Gen)|>
+  select(ENV, Pop, Direction, Start_Gen = Gen, GDD_DTA_Init = GDD_DTA_cumsum_BLUEs,
+                                                GDD_DTS_Init = GDD_DTS_cumsum_BLUEs,
+                                              GDD_ASI_Init = GDD_ASI_cumsum_BLUEs, 
+                                              EHT_Init = EHT_m_BLUEs, 
+                                              PHT_Init = PHT_m_BLUEs)|>
+  filter(Start_Gen != 18)
+
+terminal.pops.last = pop.env.means3 |>
+  group_by(Pop, Direction) |>
+  slice_max(Gen)|>
+  select(ENV, Pop, Direction, Ending_Gen = Gen, GDD_DTA_Ending = GDD_DTA_cumsum_BLUEs, 
+                                                GDD_ASI_Ending = GDD_ASI_cumsum_BLUEs, 
+                                                GDD_DTS_Ending = GDD_DTS_cumsum_BLUEs,
+                                                EHT_Ending = EHT_m_BLUEs, 
+                                                PHT_Ending = PHT_m_BLUEs) 
+
+terminal.pops.init.FR = terminal.pops.init |>
+  filter(Pop %in% c("F252", "MBS") ) |>
+  mutate(Start_Gen = -1,
+         Direction = "Late")
+
+terminal.pops.init2 = bind_rows(terminal.pops.init, terminal.pops.init.FR)
+
+terminal.pops = merge(terminal.pops.init2, terminal.pops.last, by = c("ENV", "Pop", "Direction")) |>
+  distinct() |>
+  mutate(ENV = factor(ENV, levels = c("MX", "NC", "IA"))) #set env levels going south to north
+```
+
+Graph it
+```{r}
+#GDD DTS
+#svg("Env_RtS2_DTS.svg", width = 14, height = 8)
+ggplot(terminal.pops, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Pop, shape = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Pop, shape = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Pop, linetype = Direction)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+#dev.off()
+
+#GDD DTA
+J.1 = ggplot(terminal.pops, aes(x = Start_Gen, y = GDD_DTA_Init)) +
+  geom_point(aes(colour = Pop, shape = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTA_Ending, colour = Pop, shape = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTA_Ending, colour = Pop, linetype = Direction)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to pollen") +
+  theme_minimal()
+
+#GDD ASI
+J.2 = ggplot(terminal.pops, aes(x = Start_Gen, y = GDD_ASI_Init)) +
+  geom_point(aes(colour = Pop, shape = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_ASI_Ending, colour = Pop, shape = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_ASI_Ending, colour = Pop, linetype = Direction)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to ASI") +
+  theme_minimal()
+
+
+#PHT
+J.3 = ggplot(terminal.pops, aes(x = Start_Gen, y = PHT_Init)) +
+  geom_point(aes(colour = Pop, shape = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = PHT_Ending, colour = Pop, shape = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = PHT_Ending, colour = Pop, linetype = Direction)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("PHT") +
+  theme_minimal()
+#EHT
+J.4 = ggplot(terminal.pops, aes(x = Start_Gen, y = EHT_Init)) +
+  geom_point(aes(colour = Pop, shape = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = EHT_Ending, colour = Pop, shape = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = EHT_Ending, colour = Pop, linetype = Direction)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("EHT") +
+  theme_minimal()
+
+#Plot all at once
+svg("Env_DTA_ASI.svg", width = 12, height = 7)
+ggarrange(J.1, J.2,nrow = 2, common.legend = T)
+dev.off()
+
+svg("Env_PHT_EHT.svg", width = 12, height = 7)
+ggarrange(J.3, J.4,nrow = 2, common.legend = T)
+dev.off()
+
+```
+
+Hard to distinguish details because scale is different among pops  
+So, try to do each population group separately
+```{r}
+#svg("Env_RtS2.svg", width = 14, height = 8)
+ggplot(terminal.pops, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Pop, shape = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Pop, shape = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Pop, linetype = Direction)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+#dev.off()
+
+terminal.pops.FR = terminal.pops |>
+  filter(Pop %in% c("F252", "MBS"))
+ggplot(terminal.pops.FR, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Direction)) + 
+  facet_grid(rows = vars(Pop), cols = vars(ENV), scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+
+F = ggplot(terminal.pops.FR, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Pop)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Pop)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Pop)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+
+```
+
+
+```{r}
+terminal.pops.other = terminal.pops |>
+  filter(!Pop %in% c("F252", "MBS"))
+ggplot(terminal.pops.other, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Direction)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Direction)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Direction)) + 
+  facet_grid(rows = vars(Pop), cols = vars(ENV), scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+
+#All in one plot
+G = ggplot(terminal.pops.other, aes(x = Start_Gen, y = GDD_DTS_Init)) +
+  geom_point(aes(colour = Pop)) +
+  geom_point(aes(x = Ending_Gen, y = GDD_DTS_Ending, colour = Pop)) +
+  geom_segment(aes(xend = Ending_Gen, yend = GDD_DTS_Ending, colour = Pop)) +
+  facet_wrap(~ENV, scales = "free_x") +
+  xlab("Generations of Selection") +
+  ylab("GDD to Silk") +
+  theme_minimal()
+```
+
+```{r}
+#svg("Env_RtS.svg", width = 12, height = 12)
+ggarrange(F, G, legend = "none", nrow = 2)
+#dev.off()
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

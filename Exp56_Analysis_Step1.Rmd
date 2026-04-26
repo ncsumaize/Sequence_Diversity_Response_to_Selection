@@ -1,0 +1,683 @@
+---
+title: "Exp56_Pheno_all"
+author: "Eric Butoto"
+date: "2024-07-15"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+#load libraries
+library(tidyverse)
+library(readxl)
+library(ggridges)
+library(ggpubr)
+library(ggplot2)
+library(viridis)
+library(asreml)
+library(nasapower)
+library(corrplot)
+library(outliers)
+library(RColorBrewer)
+library(TrenchR)
+library(plotly)
+```
+
+
+The experiment is sometimes called Exp56 or Flowering Study. 
+The aim is to examine flowering time in multiple tropically-adapted maize populations and understand the effect of genetic variation on the response of selection; GxE; and identify regions of the genome under selection. 
+The experiment ran from 2022 to 2023 in three environments; IA, NC, and MX. The design was a 27x27 lattice design with two replication.
+The traits of interest were days to anthesis (DTA), days to silking (DTS), plant height (PHT), and ear height (EHT). 
+
+
+I did some initial cleaning of the data in separate R markdowns in 2022 and 2023.
+Read the data.
+```{r data sets}
+#2022 data
+Exp56.22 = read.csv("../../../2022/Pheno data/Exp56_2022_data_clean.csv", header = T, stringsAsFactors = F)
+
+#2023 data
+Exp56.23 = read.csv("../../../2023/Pheno/Exp56_2023_data_clean.csv", header = T, stringsAsFactors = F)
+
+#What are the str?
+str(Exp56.22)
+str(Exp56.23)
+```
+
+Need to do some cleaning in order to match the df and merge them
+```{r minipulation of variables}
+#Turn the characters into dates
+Exp56.23 = Exp56.23 %>% mutate(PLANTING_DATE = as.Date(PLANTING_DATE, "%m/%d/%Y"), 
+                         ANTH_DATE = as.Date(ANTH_DATE, "%m/%d/%Y"), 
+                         SILK_DATE = as.Date(SILK_DATE, "%m/%d/%Y"))
+
+Exp56.22 = Exp56.22 %>% mutate(PLANTING_DATE = as.Date(PLANTING_DATE, "%m/%d/%Y"), 
+                         ANTH_DATE = as.Date(ANTH_DATE, "%m/%d/%Y"), 
+                         SILK_DATE = as.Date(SILK_DATE, "%m/%d/%Y"))
+
+#Calculate DTS
+Exp56.23 = Exp56.23 %>% mutate(DTS = SILK_DATE - PLANTING_DATE, 
+                    DTA = ANTH_DATE - PLANTING_DATE)
+#Turn the variables DTS and  DTA into numeric 
+Exp56.23 = Exp56.23 %>% mutate(DTA = as.numeric(DTA), DTS = as.numeric(DTS))
+Exp56.23$ASI = Exp56.23$DTA - Exp56.23$DTS  
+
+#What are the common variables that I actually need? Let's combine them
+Exp56.22.sub = Exp56.22 %>% select(EXP, YEAR, LOC, ENV, PROJECT, PLOT, BLOCK, REP, ROW, COL, MATERIAL, SEED_ID, SEED_GEN, PLANTING_DATE, STAND, ANTH_DATE, SILK_DATE, DTA, DTS, ASI,PHT, EHT, LAT, LONG)
+
+Exp56.23.sub = Exp56.23 %>% select(EXP, YEAR, LOC, ENV, PROJECT, PLOT, BLOCK, REP, ROW, COL, MATERIAL, SEED_ID, SEED_GEN, PLANTING_DATE, STAND, ANTH_DATE, SILK_DATE, DTA, DTS, ASI,PHT, EHT, LAT, LONG)
+
+
+Exp56.all = merge(Exp56.22.sub, Exp56.23.sub, all = T)
+
+##Let's change the variables
+Exp56.all = Exp56.all %>% mutate(EHT = as.integer(EHT), 
+                               PHT = as.integer(PHT), 
+                               LOC = as.factor(LOC),
+                               ENV = as.factor(ENV),
+                               PLOT = as.factor(PLOT), 
+                               YEAR = as.factor(YEAR),
+                               MATERIAL = as.factor(MATERIAL), 
+                               BLOCK = as.factor(BLOCK), 
+                               SEED_ID = as.factor(SEED_ID), 
+                               REP = as.factor(REP), 
+                               ROW = as.factor(ROW), 
+                               COL = as.factor(COL), 
+                               PLANTING_DATE = as.Date(PLANTING_DATE, "%m/%d/%Y"), 
+                               ANTH_DATE = as.Date(ANTH_DATE, "%m/%d/%Y"), 
+                               SILK_DATE = as.Date(SILK_DATE, "%m/%d/%Y"))
+```
+
+Pick one, either Cycle or Generation, on how to define subpoulations.
+```{r}
+#Pick one, either C or G, on how to define subPOPULATIONulations. The breeders who made these POPULATIONulations used different naming.
+Exp56.all$POPULATION = as.character(Exp56.all$MATERIAL)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Early C1", "Ki14xCML254 Early G1", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Early C11", "Ki14xCML254 Early G11", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Early C3", "Ki14xCML254 Early G3", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Early C5", "Ki14xCML254 Early G5", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Early C7", "Ki14xCML254 Early G7", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Early C9", "Ki14xCML254 Early G9", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Late C1", "Ki14xCML254 Late G1", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Ki14xCML254 Late C3", "Ki14xCML254 Late G3", Exp56.all$POPULATION)
+
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Suwan-1 C0", "Suwan-1 Early G0", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Suwan-1 C5", "Suwan-1 Early G5", Exp56.all$POPULATION)
+
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Tuson C0", "Tuson Early G0", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Tuson C10", "Tuson Early G10", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Tuxpeno C1", "Tuxpeno Early G1", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "Tuxpeno C5 BS28", "Tuxpeno Early G5", Exp56.all$POPULATION)
+
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "TropicS G0", "TropicS Early G0", Exp56.all$POPULATION)
+Exp56.all$POPULATION = ifelse(Exp56.all$POPULATION == "TropicS G3 NC", "TropicS Early G3", Exp56.all$POPULATION)
+
+#Return it back to factor
+Exp56.all = Exp56.all %>% mutate(MATERIAL = as.factor(MATERIAL), 
+                                 POPULATION = as.factor(POPULATION))
+```
+
+I know that Tuxpeno needs to be thrown out as it is contaminated.
+```{r}
+Exp56.all.2 = Exp56.all[-grep("^Tuxp", Exp56.all$POPULATION), ]
+```
+
+
+
+I know I already cleaned the data but do a quick check to make sure there are no obvious outliers.
+I can get rid of those.
+```{r missing}
+#First, what is the missing rate for DTA and DTS?
+#Mexico location in 2023 had a lot of missing data. This makes sense, Lino communicated with us that they did not get rain for a while and it was quite dry so many things did not germinate
+Exp56.all.2 %>% group_by(ENV, YEAR) %>% summarise(sum_na_DTA = sum(is.na(DTA)), 
+                                      sum_na_DTS = sum(is.na(DTS)))
+
+Exp56.all.2 %>% group_by(MATERIAL) %>% summarise(sum_na_DTA = sum(is.na(DTA)), 
+                                      sum_na_DTS = sum(is.na(DTS)))
+
+#How population are there?
+levels(as.factor(Exp56.all.2$MATERIAL))
+```
+
+Examine the distribution of the important traits across years and catch potential outliers
+```{r}
+#DTA
+Exp56.all.2 %>% ggplot(aes(x= ENV, y = DTA, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+
+#There are one potential outlier in 22 & 23 MX  and 23 NC. Look into these. 
+#Plot 382 in 2022 MX DTA should be NA
+MX.22 = Exp56.all.2[Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == "2022" , ]
+
+
+#Look at 23 MX
+#Plot 456, 204, 981, 1449 in 23 is wrong 
+MX.23 = Exp56.all.2[Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == "2023" , ]
+
+#Hist
+hist(MX.23$DTA)
+
+#Look at 23 NC
+#It is real and not outlier, they are all CML254, the high values.
+NC.23 = Exp56.all.2[Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == "2023" , ]
+
+
+
+#DTS
+Exp56.all.2 %>% ggplot(aes(x= ENV, y = DTS, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+
+#Take a look at 23 MX and 23 NC
+#They seem fine.
+
+#Remove the potential outliers or fix them
+
+#Plot 382 in 2022 MX DTA should be NA
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 382 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTA)
+
+#Plot 456, 204, 981, 1449, and 1366 in 23 MX are wrong 
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 456 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , 60, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 456 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , 60, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 204 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 204 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 981 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 981 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1449 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1449 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1366 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , 66, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1366 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , 66, Exp56.all.2$DTS)
+```
+
+
+
+Do another sweep
+```{r}
+
+#ASI
+Exp56.all.2 %>% ggplot(aes(x= ENV, y = ASI, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+#PHT
+Exp56.all.2 %>% ggplot(aes(x= ENV, y = PHT, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+#EHT
+Exp56.all.2 %>% ggplot(aes(x= ENV, y = EHT, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+
+#NC
+par(mfrow = c(1, 1)) 
+for (trait in c("DTA", "DTS", "ASI", "PHT", "EHT")) {
+hist(Exp56.all.2[Exp56.all.2$ENV == "NC", trait], main = trait,  xlab = trait, col = "pink")
+}
+#Look at it closely
+Exp56.all.2.NC = Exp56.all.2[Exp56.all.2$ENV == "NC", ]
+#Check DTA and DTS
+plot(Exp56.all.2.NC$DTA, Exp56.all.2.NC$DTS)
+#Check plant and ear height
+#Potential outliers to remove: 21MX1623-1, 21MX1625-3, 21MX1624-1, and 	21MX1563-5 
+plot(Exp56.all.2.NC$PHT, Exp56.all.2.NC$EHT)
+Exp56.all.2.NC[which(Exp56.all.2.NC$PHT > 300), ]
+Exp56.all.2.NC[which(Exp56.all.2.NC$EHT > 200), ]
+
+Exp56.all.2$PHT = ifelse(Exp56.all.2$ENV == "NC" & Exp56.all.2$PHT > 300 , NA, Exp56.all.2$PHT)
+Exp56.all.2$EHT = ifelse(Exp56.all.2$ENV == "NC" & Exp56.all.2$EHT > 200 , NA, Exp56.all.2$EHT)
+
+#IA
+par(mfrow = c(1, 1)) 
+for (trait in c("DTA", "DTS", "ASI", "PHT", "EHT")) {
+hist(Exp56.all.2[Exp56.all.2$ENV == "IA", trait], main = trait,  xlab = trait, col = "#00FF66FF")
+}
+#Look at it closely
+Exp56.all.2.IA = Exp56.all.2[Exp56.all$ENV == "IA", ]
+#Check DTA and DTS
+plot(Exp56.all.2.IA$DTA, Exp56.all.2.IA$DTS)
+plot_ly(Exp56.all.2.IA, x= ~DTA , y= ~DTS)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$ENV == "IA" & Exp56.all.2$DTS == 93 & Exp56.all.2$DTA == 62, NA, Exp56.all.2$DTS)
+Exp56.all.2$DTA = ifelse(Exp56.all.2$ENV == "IA" & Exp56.all.2$DTS == 93 & Exp56.all.2$DTA == 62, NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$ENV == "IA" & Exp56.all.2$DTS == 66 & Exp56.all.2$DTA == 74, NA, Exp56.all.2$DTS)
+Exp56.all.2$DTA = ifelse(Exp56.all.2$ENV == "IA" & Exp56.all.2$DTS == 66 & Exp56.all.2$DTA == 74, NA, Exp56.all.2$DTA)
+
+#Check plant and ear height
+plot(Exp56.all.2.IA$PHT, Exp56.all.2.IA$EHT)
+Exp56.all.2.IA[which(Exp56.all.2.IA$PHT > 380), ]
+Exp56.all.2.IA[which(Exp56.all.2.NC$EHT > 200), ]
+
+
+
+#MX
+par(mfrow = c(1, 1)) 
+for (trait in c("DTA", "DTS", "ASI", "PHT", "EHT")) {
+hist(Exp56.all.2[Exp56.all.2$ENV == "MX", trait], main = trait,  xlab = trait, col = "orange")
+}
+#Look at it closely
+Exp56.all.2.MX = Exp56.all.2[Exp56.all.2$ENV == "MX", ]
+#Check DTA and DTS
+plot(Exp56.all.2.MX$DTA, Exp56.all.2.MX$DTS)
+#Check plant and ear height
+#Potential outliers to remove: Tuson:C0-167(2), 21MX1622-5, and 21CL2307-5
+plot(Exp56.all.2.MX$PHT, Exp56.all.2.MX$EHT)
+plot_ly(Exp56.all.2.MX, x= ~EHT , y= ~PHT)
+Exp56.all.2.MX[which(Exp56.all.2.MX$EHT > 130), ]
+Exp56.all.2.MX[which(Exp56.all.2.MX$EHT > 130 & Exp56.all.2.MX$PHT > 240), ]
+
+Exp56.all.2$EHT = ifelse(Exp56.all.2$ENV == "MX" & Exp56.all.2$EHT > 130 , NA, Exp56.all.2$EHT)
+Exp56.all.2$PHT = ifelse(Exp56.all.2$ENV == "MX" & Exp56.all.2$EHT > 130 , NA, Exp56.all.2$PHT)
+```
+
+
+For DTS and DTA, what is the correlation within a location? We expect that the correlation between DTA and DTS to be quite high.
+```{r what is the correlations?}
+#Correlation of DTA and DTS at each location.
+Exp56.all.2 %>% group_by(ENV) %>% summarise(Cor = cor(DTS, DTA, use = "complete.obs"))
+
+#Correlation of EHT and PHT at each location.
+Exp56.all.2 %>% group_by(ENV) %>% summarise(PE.Cor = cor(PHT, EHT, use = "complete.obs"))
+```
+
+
+
+Before I finish this portion. I want to take at the distribution of each population to assess if there are any outliers that I need to remove. 
+Keep only the populations that I am interested in
+```{r}
+#Define the specific populations to keep
+Pop = c("F252 Late G24","F252 Late G18", "F252 Early G1","F252 Early G18","F252 Early G24",
+        "MBS847 Late G24", "MBS847 Late G18", "MBS847 Early G1", "MBS847 Early G18", "MBS847 Early G24",
+        "Ki14xCML254 Late G3", "Ki14xCML254 Late G1","Ki14xCML254 Early G1", "Ki14xCML254 Early G3", 
+        "Ki14xCML254 Early G5", "Ki14xCML254 Early G9", "Ki14xCML254 Early G11","Suwan-1 Early G0", 
+        "Suwan-1 Early G5", "TropicS Early G0", "TropicS Early G3", "Tuson Early G0", "Tuson Early G10") 
+Pop.2 = c("F252", "MBS847", "Ki14xCML254","Suwan-1", "TropicS", "Tuson") 
+Gen = c("Late G24","Late G18", "Late G3", "Late G1", "Early G1","Early G18","Early G24",
+        "Early G1", "Early G0", "Early G3", 
+        "Early G5", "Early G9", "Early G11", "Early G10")  
+
+#Filter the data to keep only the specified populations
+Exp56.all.3 = Exp56.all.2[Exp56.all.2$POPULATION %in% Pop, ]
+
+#Create subpopulation column
+Exp56.all.3 = Exp56.all.3 %>% separate(POPULATION, into = c("Population", "Generation"), sep = " ", extra = "merge")
+
+#as factor 
+Exp56.all.3$Population = factor(Exp56.all.3$Population, levels = Pop.2)
+Exp56.all.3$Generation = factor(Exp56.all.3$Generation, levels = unique(Gen))
+```
+
+Look at the distribution at each environment. 
+The ones I remove, I am also checking if they perform similar or different between the two reps.
+```{r}
+#MX
+ggplot(Exp56.all.3[Exp56.all.3$ENV == "MX", ], aes(x = Generation, y = DTA, fill = Population)) +  geom_boxplot() +
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+#Remove or fix 
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 224 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 446 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTA)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1087 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1087 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+
+ggplot(Exp56.all.3[Exp56.all.3$ENV == "MX", ], aes(x = Generation, y = DTS, fill = Population)) +  geom_boxplot() +
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+#Remove or fix 
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1023 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1023 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 502 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 676 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023, NA, Exp56.all.2$DTS)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 135 & Exp56.all.2$ENV == "MX" & Exp56.all.2$YEAR == 2023, NA, Exp56.all.2$DTS)
+
+
+#IA
+ggplot(Exp56.all.3[Exp56.all.3$ENV == "IA", ], aes(x = Generation, y = DTA, fill = Population)) +  geom_boxplot() +
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1230 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1230 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 683 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 683 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1225 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1225 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1227 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1227 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1226 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1226 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1143 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1143 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 402 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 402 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 335 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 335 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 716 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 716 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1080 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1080 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1431 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1431 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 682 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 682 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 724 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 724 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1224 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1224 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1216 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1216 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1229 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1229 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 941 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 941 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+
+ggplot(Exp56.all.3[Exp56.all.3$ENV == "IA", ], aes(x = Generation, y = DTS, fill = Population)) +  geom_boxplot() +
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1309 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1309 & Exp56.all.2$ENV == "IA" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTS)
+
+#NC
+ggplot(Exp56.all.3[Exp56.all.3$ENV == "NC", ], aes(x = Generation, y = DTA, fill = Population)) +  geom_boxplot() +
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 846 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 846 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 850 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+
+
+
+ggplot(Exp56.all.3[Exp56.all.3$ENV == "NC", ], aes(x = Generation, y = DTS, fill = Population)) +  geom_boxplot() +
+  facet_grid(~factor(Population), scales = "free_x", space = "free_x") +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1408 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1408 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2022 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 850 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 850 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 1114 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 1114 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+
+Exp56.all.2$DTA = ifelse(Exp56.all.2$PLOT == 610 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTA)
+Exp56.all.2$DTS = ifelse(Exp56.all.2$PLOT == 610 & Exp56.all.2$ENV == "NC" & Exp56.all.2$YEAR == 2023 , NA, Exp56.all.2$DTS)
+```
+
+
+To calculate GDD and this use becasue it takes into account the different environmental conditions. 
+The following code is modified from Nicole Choquette to get weather data and calculating GDD.
+First let's start by collecting weather data
+UNITS:
+*   T2M: Average air temperature at 2 meters (°C)
+*   Max and min T: Celsius at 2 Meters
+
+```{r weather function}
+weather.ret = function(loc, lon, lat, date1, date2){
+ weather.df = get_power(community = "AG", pars = c('T2M_MAX', 'T2M_MIN'), temporal_api = "DAILY", lonlat = c(lon, lat), dates = c(date1,date2))
+
+ weather.df$LOC = loc
+ weather.df = as.data.frame(weather.df)
+ colnames(weather.df)[colnames(weather.df) == "YYYYMMDD"] = "Date"
+ weather.df = weather.df %>% rename(Tmax= T2M_MAX, Tmin= T2M_MIN)
+ 
+ return(weather.df)
+}
+```
+
+Obtain the planting date and last day of flowering of each environment so I can use that interval to get daily weather data.
+I was having a hard time getting all them at once so I separated them into their respective year.
+```{r sumarize}
+Exp56.days.22 = Exp56.all.2[Exp56.all.2$YEAR == "2022", ] %>% group_by(LOC) %>% summarise(Date.P = min(PLANTING_DATE), DTS.max = max(DTS, na.rm = T), DTA.max = max(DTA, na.rm = T), lat = min(LAT), lon = min(LONG))%>% mutate(DTS.date = as.Date(DTS.max, origin = Date.P), DTA.date = as.Date(DTA.max, origin = Date.P))
+
+Exp56.days.23 = Exp56.all.2[Exp56.all.2$YEAR == "2023", ] %>% group_by(LOC) %>% summarise(Date.P = min(PLANTING_DATE), DTS.max = max(DTS, na.rm = T), DTA.max = max(DTA, na.rm = T), lat = min(LAT), lon = min(LONG))%>% mutate(DTS.date = as.Date(DTS.max, origin = Date.P), DTA.date = as.Date(DTA.max, origin = Date.P))
+```
+
+Get the weather data.
+```{r obtain data}
+Exp56.list = list()
+Exp56.list.22 = list()
+loc = as.character(Exp56.days.22$LOC)
+for (loc in loc) {
+  df = Exp56.days.22[Exp56.days.22$LOC == loc, ]
+  weather.data = weather.ret(df$LOC, df$lon, df$lat, df$Date.P, df$DTS.date)
+  Exp56.list[[paste0(loc,"_", "2022")]] = weather.data
+  
+}
+Exp56.list.23= list()
+loc = as.character(Exp56.days.23$LOC)
+for (loc in loc) {
+  df = Exp56.days.23[Exp56.days.23$LOC == loc, ]
+  weather.data = weather.ret(df$LOC, df$lon, df$lat, df$Date.P, df$DTS.date)
+  Exp56.list[[paste0(loc,"_", "2023")]] = weather.data
+  
+}
+
+#Combine all data
+Exp56.weather = do.call(rbind, Exp56.list)
+
+
+Exp56.weather = do.call(rbind, Exp56.list)
+Exp56.weather = Exp56.weather[c(10, 1:9)]
+```
+
+
+Check a few of the values here with other data. I will pull up https://www.timeanddate.com/weather/usa/ames/historic?month=5&year=2023 and https://www.timeanddate.com/weather/usa/ames/historic?month=5&year=2022. Checked a few values  and they seem to match. There is a bit of variation but that is expected. 
+
+
+
+Where max T is above T optimum (30 C), then T max = (T opt - (Tmax - T opt))
+This is following the Bonhomme et al. 1994 that is also cited in the Haullauer Tuson paper.
+
+  *   GDD = ([Tmin+Tmax]/2) − Tb; where Tb is the base temperature
+  *   If Tmin < Tb then Tmin = Tb
+  *   If Tmax is above T optimum (30 C), then T max = (T opt - (Tmax - T opt))
+  *   If for some reason, Tmax is less than T base, then GDD = 0.
+```{r GDD function}
+#Growing degree days function for Celsius
+GDD.fun = function(Tmax, Tmin, Topt=30, Tbase=8){
+  if(Tmax<=Topt & Tmin>=Tbase){
+      return(((Tmax+Tmin)/2)-Tbase)
+    } 
+  else if(Tmin<Tbase & (Tmax<=Topt & Tmax>=Tbase)){
+  return(((Tmax+Tbase)/2)-Tbase)
+    } 
+  else if(Tmax>Topt &(Tmin<=Topt &Tmin>=Tbase )){
+    return(((Topt - (Tmax - Topt))+Tmin)/2 - Tbase)
+  } 
+  else if(Tmax>Topt & Tmin <Tbase){
+    return(((Topt - (Tmax - Topt))+Tbase)/2 - Tbase)
+    }
+  else if(Tmax<Tbase & Tmin<Tbase){
+    return(0)
+  }
+  else if (Tmax> Topt & Tmin > Topt){
+    return(0)
+  }
+}
+```
+
+Let's test it out
+```{r testing GDD function}
+#Normal temp
+GDD.fun(Tmax = 28, Tmin = 15)
+((28+15)/2)-8
+
+#Low temp for maxt and minT
+GDD.fun(Tmax = 4, Tmin = 4)
+((8+8)/2)-8
+
+GDD.fun(Tmax = 28, Tmin = 4)
+((28+8)/2)-8
+
+GDD.fun(Tmax = 8, Tmin = 15)
+((8+15)/2)-8
+
+#High temp and normal Tm
+GDD.fun(Tmax = 38, Tmin = 15)
+#T max = (T opt - (Tmax - T opt))
+((30-(38-30)+15)/2)-8
+
+#High temp and low Tm
+GDD.fun(Tmax = 38, Tmin = 5)
+((30-(38-30)+8)/2)-8
+```
+
+Apply the function to my dataset
+```{r Appplying the GDD function}
+Exp56.weather$GDD_DTA = mapply(GDD.fun, Exp56.weather$Tmax, Exp56.weather$Tmin, 30, 8)
+
+#Select year and dates
+Exp56.weather.GDD = Exp56.weather %>%select(LOC, YEAR, Date, DOY, GDD_DTA)  %>% group_by(LOC, YEAR) %>% 
+  mutate(GDD_sum = cumsum(GDD_DTA))
+
+
+#add a day of the day
+Exp56.weather.GDD$Day = NA
+locs = unique(Exp56.weather.GDD$LOC)
+years = unique(Exp56.weather.GDD$YEAR)
+for(loc in locs){
+  for(year in years){
+Exp56.weather.GDD$Day[Exp56.weather.GDD$LOC==loc & Exp56.weather.GDD$YEAR==year]=c(1:nrow(Exp56.weather.GDD[Exp56.weather.GDD$LOC==loc & Exp56.weather.GDD$YEAR==year,]))
+}
+}
+
+#Add DTS and DTA
+Exp56.weather.GDD.DTA = Exp56.weather.GDD %>% rename(GDD_DTA_cumsum = GDD_sum)
+df1= merge(Exp56.all.2, Exp56.weather.GDD.DTA, by.x = c("LOC", "YEAR", "DTA"), by.y = c("LOC","YEAR", "Day"), all.x=T)
+df1 = df1 %>% arrange(LOC, YEAR, REP, PLOT)
+
+Exp56.weather.GDD.DTS = Exp56.weather.GDD %>% rename(GDD_DTS_cumsum = GDD_sum)
+df2 = merge(Exp56.all.2, Exp56.weather.GDD.DTS, by.x = c("LOC", "YEAR", "DTS"), by.y = c("LOC","YEAR", "Day"), all.x=T)
+df2 = df2 %>% arrange(LOC, YEAR, REP, PLOT)
+
+#Now merge them and reorganize
+df3 = left_join(df1, df2)
+df3 = full_join(df1, df2, by = c("LOC", "YEAR", "DTS", "EXP", "ENV", "PROJECT", 
+                                 "PLOT", "BLOCK", "REP", "ROW", "COL", "MATERIAL", 
+                                 "SEED_ID", "SEED_GEN", "PLANTING_DATE", "STAND", "ANTH_DATE", 
+                                 "SILK_DATE","DTA", "ASI", "PHT", "EHT", "LAT", "LONG")) %>%  arrange(LOC, YEAR, REP, PLOT) %>% dplyr::select(-ends_with(".x"),-ends_with(".y"))
+
+Exp56.all.4 = df3[c(6,4,2,5, 1, 7:18, 3, 19:22, 25:26, 23:24)]
+
+#Create a GDD_ASI_sum
+Exp56.all.4$GDD_ASI_cumsum = Exp56.all.4$GDD_DTS_cum - Exp56.all.4$GDD_DTA_cum
+Exp56.all.4 = Exp56.all.4[c(1:24,27,25:26)]
+
+#Are there the same amount of NA in DTA and GDD_DTA?
+Exp56.all.4 %>% summarise(sum(is.na(DTA)), sum(is.na(GDD_DTA_cumsum)), sum(is.na(DTS)), sum(is.na(GDD_DTS_cumsum)))
+```
+
+Graph these GDD variables. Iowa GDD_DTS_sum is what I had in mind, I thought it would higher than NC. 
+```{r visualize GDD by location and year}
+#Across all locations 
+#DTA
+Exp56.all.4 %>% ggplot(aes(x= ENV, y = GDD_DTA_cumsum, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+#DTS
+Exp56.all.4 %>% ggplot(aes(x= ENV, y = GDD_DTS_cumsum, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+#ASI
+Exp56.all.4 %>% ggplot(aes(x= ENV, y = GDD_ASI_cumsum, fill= ENV)) + geom_boxplot() + theme_minimal() + facet_wrap(~YEAR)
+
+par(mfrow = c(1, 1)) 
+for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "PHT", "EHT")) {
+hist(Exp56.all.4[Exp56.all.4$ENV == "NC", trait], main = trait,  xlab = trait, col = "pink")
+}
+
+#IA
+par(mfrow = c(1, 1)) 
+for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "PHT", "EHT")) {
+hist(Exp56.all.4[Exp56.all.4$ENV == "IA", trait], main = trait,  xlab = trait, col = "#00FF66FF")
+}
+
+#MX
+par(mfrow = c(1, 1)) 
+for (trait in c("GDD_DTA_cumsum", "GDD_DTS_cumsum", "GDD_ASI_cumsum", "PHT", "EHT")) {
+hist(Exp56.all.4[Exp56.all.4$ENV == "MX", trait], main = trait,  xlab = trait, col = "orange")
+}
+```
+
+Save the df
+```{r}
+Exp56.all.4$POPULATION = as.character(Exp56.all.4$MATERIAL)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Early C1", "Ki14xCML254 Early G1", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Early C11", "Ki14xCML254 Early G11", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Early C3", "Ki14xCML254 Early G3", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Early C5", "Ki14xCML254 Early G5", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Early C7", "Ki14xCML254 Early G7", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Early C9", "Ki14xCML254 Early G9", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Late C1", "Ki14xCML254 Late G1", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Ki14xCML254 Late C3", "Ki14xCML254 Late G3", Exp56.all.4$POPULATION)
+
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Suwan-1 C0", "Suwan-1 Early G0", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Suwan-1 C5", "Suwan-1 Early G5", Exp56.all.4$POPULATION)
+
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Tuson C0", "Tuson Early G0", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Tuson C10", "Tuson Early G10", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Tuxpeno C1", "Tuxpeno Early G1", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "Tuxpeno C5 BS28", "Tuxpeno Early G5", Exp56.all.4$POPULATION)
+
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "TropicS G0", "TropicS Early G0", Exp56.all.4$POPULATION)
+Exp56.all.4$POPULATION = ifelse(Exp56.all.4$POPULATION == "TropicS G3 NC", "TropicS Early G3", Exp56.all.4$POPULATION)
+
+#write.csv(Exp56.all.4, "Exp56_Pheno_updated_final.csv", row.names = F)
+#saveRDS(Exp56.all.4, "Exp56_Pheno_updated_final.rds")
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
