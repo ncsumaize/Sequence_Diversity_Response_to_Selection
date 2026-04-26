@@ -1,0 +1,1331 @@
+---
+title: "Step2_Fst_summary"
+author: "Eric Butoto"
+date: "2025-03-11"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+#libraries
+library(tidyverse)
+library(GenomicRanges)
+```
+
+On the command line, I did the following to combine the Fst by chr for each population.
+```{r}
+# #Working directory
+# Path = "/share/holland/ebutoto/Exp56/Step2_Diversity/TropicS"
+# 
+# #List all chr1-10 Fst results
+# files = Path %>% list.files("which1")
+# 
+# #Create an empty list
+# all.data = list()
+# 
+# #Loop through each file and read it
+# for (file in files) {
+#   dfs = read.table(file, header = F, sep = "\t", skip = 1)
+#   colnames(dfs) = c("region", "chr", "midPos", "Nsites", "Fst")
+#   all.data[[file]] = dfs
+#}
+# 
+# #Do call and bind them
+# combined.df = do.call(rbind, all.data)
+# 
+# # Save the combined data to a new file
+# write.table(combined.df, "file_genic_Fst_type2.txt", sep = "\t", row.names = FALSE, quote = FALSE)
+# 
+# # Print first few rows to verify
+# head(combined_data)
+```
+
+
+List of flowering genes
+```{r}
+#Now, read in the list of flowering genes
+Flowering.genes = read.csv("../../Flowering_genes/Flowering_genes_list.csv")
+names(Flowering.genes)[1] = "chr"
+#Sort it
+Flowering.genes = Flowering.genes %>% arrange(as.numeric(gsub("chr", "", chr)), start)
+
+#https://kasperdanielhansen.github.io/genbioconductor/html/GenomicRanges_GRanges_Usage.html
+#https://support.bioconductor.org/p/9141415/
+#turn them into ranges using GenomicRanges 
+
+#Turn that into a GRanges
+Flowering.genes.Ranges = GRanges(seqnames = Flowering.genes$chr, ranges = IRanges(start = Flowering.genes$start, end = Flowering.genes$end), strand = "*")
+```
+
+There are multiple things that I can do. Here is what I will try: 
+1. Comparing Fst distribution relative to flowering
+2. Sample outlier (1, 5, 10%)
+
+*Suwan-1*
+```{r}
+#Read Suwan-1 Fst 
+Suwan.Fst = read.table("Suwan-1_genic_Fst_type2_nonoverlap.Windows.txt", header = T)
+
+#Remove and negative Fst
+Suwan.Fst = Suwan.Fst[!is.na(Suwan.Fst$Fst), ]
+Suwan.Fst = Suwan.Fst[!Suwan.Fst$Fst < 0, ]
+
+#Turn the Suwan-1 into genomicRanges. 
+#First get the startPos and endPos out of the Region column
+Suwan.Fst$Start_Stop = sub(".*\\(\\d+,\\d+\\)\\((\\d+,\\d+)\\)\\(.*", "\\1", Suwan.Fst$region)
+Suwan.Fst = separate(Suwan.Fst, col = Start_Stop,sep = ",",into = c("start", "end"))
+Suwan.Fst = Suwan.Fst %>% mutate(start = as.numeric(start), 
+                                       end = as.numeric(end))
+
+#Order it 
+Suwan.Fst = Suwan.Fst %>% arrange(as.numeric(gsub("chr", "", chr)), start)
+Suwan.Fst.Ranges = GRanges(seqnames = Suwan.Fst$chr, ranges = IRanges(start = Suwan.Fst$start, end = Suwan.Fst$end))
+
+#Hist of Fst? 
+hist(Suwan.Fst$Fst)
+
+
+### -----
+### Question 1: Are regions that contain flowering genes different than non-flowering gene regions?
+### -----
+#Overlap with flowering genes
+Suwan1.all.Flowering.overlap = as.data.frame(findOverlaps(Suwan.Fst.Ranges, Flowering.genes.Ranges))
+head(Suwan1.all.Flowering.overlap)
+
+#Fst of the overlap
+Suwan.Fst.flowering.wind = Suwan.Fst[c(Suwan1.all.Flowering.overlap$queryHits), ]
+
+#Then what is the distribtution (I see people try Wilcox or K-S)
+#https://stackoverflow.com/questions/66685277/how-to-compute-the-significant-difference-in-two-dataset-in-r
+#https://stats.stackexchange.com/questions/95559/testing-if-two-non-normal-distributions-are-significantly-different-k#-s-or-wilc
+
+Suwan.Fst2 = Suwan.Fst %>% anti_join(Suwan.Fst.flowering.wind, by = c("chr", "region"))
+
+wilcox.test(Suwan.Fst.flowering.wind$Fst, Suwan.Fst2$Fst)
+
+
+### -----------------------------------
+### Question 2: Are there any flowering associated genes are in windows with high Fst?
+### -----------------------------------
+
+#Summary? 
+summary(Suwan.Fst$Fst)
+
+#Get a Fst values that are in the top 10%
+Suwan.Fst.90 = quantile(Suwan.Fst$Fst, 0.90)
+
+#Filter it and turn into a GRange 
+Suwan.Fst.90.regions = Suwan.Fst %>% filter(Fst >= Suwan.Fst.90)
+
+#Hist?
+hist(Suwan.Fst.90.regions$Fst)
+
+#Turn it into genomic ranges object
+Suwan.Fst.90.regions.GRanges = GRanges(seqnames = Suwan.Fst.90.regions$chr,
+                              ranges = IRanges(start = Suwan.Fst.90.regions$start, end = Suwan.Fst.90.regions$end))
+
+#Find overlap with flowering associated genes
+Suwan.Fst.90.regions.Flowering.overlap = as.data.frame(findOverlaps(Suwan.Fst.90.regions.GRanges, Flowering.genes.Ranges)) 
+
+#Pull out the window and look at the Fst distrbitution
+Suwan.Fst.90.regions.Flowering = Suwan.Fst.90.regions[c(Suwan.Fst.90.regions.Flowering.overlap$queryHits), ]
+hist(Suwan.Fst.90.regions.Flowering$Fst)
+
+#What flowering genes are in these high Fst windows? 
+Flowering.genes.Suwan1.Fst.90 = Flowering.genes[c(Suwan.Fst.90.regions.Flowering.overlap$subjectHits), ]
+Flowering.genes.Suwan1.Fst.90 = Flowering.genes.Suwan1.Fst.90[!duplicated(Flowering.genes.Suwan1.Fst.90$ID), ]
+```
+
+
+*TropicS*
+```{r}
+#Read TropicS Fst 
+TropicS.Fst = read.table("TropicS_genic_Fst_type2_nonoverlap.Windows.txt", header = T)
+
+#remove NA and negative values
+TropicS.Fst = TropicS.Fst[!is.na(TropicS.Fst$Fst), ]
+TropicS.Fst = TropicS.Fst[!TropicS.Fst$Fst < 0, ]
+
+
+#Turn the TropicS into genomicRanges. 
+#First get the startPos and endPos
+TropicS.Fst$Start_Stop = sub(".*\\(\\d+,\\d+\\)\\((\\d+,\\d+)\\)\\(.*", "\\1", TropicS.Fst$region)
+TropicS.Fst = separate(TropicS.Fst, col = Start_Stop,sep = ",",into = c("start", "end"))
+TropicS.Fst = TropicS.Fst %>% mutate(start = as.numeric(start), 
+                                       end = as.numeric(end))
+#Order it and look at the distribution of Fst 
+TropicS.Fst = TropicS.Fst %>% arrange(as.numeric(gsub("chr", "", chr)), start)
+
+#Make into a GenomicRanges object
+TropicS.Fst.Ranges = GRanges(seqnames = TropicS.Fst$chr, ranges = IRanges(start = TropicS.Fst$start, end = TropicS.Fst$end))
+#Hist
+hist(TropicS.Fst$Fst)
+
+### -----
+### Question 1: Are regions that contain flowering genes different than non-flowering gene regions?
+### -----
+#What is the overlap of flowering genes in Fst windows?
+TropicS.all.Flowering.overlap = as.data.frame(findOverlaps(TropicS.Fst.Ranges, Flowering.genes.Ranges))
+
+#Fst of the overlap
+TropicS.Fst.flowering.wind = TropicS.Fst[c(TropicS.all.Flowering.overlap$queryHits), ]
+
+#Remove them from the main df
+TropicS.Fst2 = TropicS.Fst %>% anti_join(TropicS.Fst.flowering.wind, by = c("chr", "region"))
+
+#compare the distributions
+wilcox.test(TropicS.Fst.flowering.wind$Fst, TropicS.Fst2$Fst)
+
+
+### -----------------------------------
+### Question 2: Which flowering associated genes are in windows with high Fst?
+### -----------------------------------
+#Get a Fst values that are in the top 10%
+summary(TropicS.Fst$Fst)
+TropicS.Fst.90 = quantile(TropicS.Fst$Fst, 0.90)
+
+#Filter it and turn into a GRange 
+TropicS.Fst.90.regions = TropicS.Fst %>% filter(Fst >= TropicS.Fst.90)
+
+#Hist?
+hist(TropicS.Fst.90.regions$Fst)
+
+#Turn it into a genomicRanges
+TropicS.Fst.90.regions.GRanges = GRanges(seqnames = TropicS.Fst.90.regions$chr,
+                              ranges = IRanges(start = TropicS.Fst.90.regions$start, end = TropicS.Fst.90.regions$end))
+#Find overlap
+TropicS.Fst.90.regions.Flowering.overlap = as.data.frame(findOverlaps(TropicS.Fst.90.regions.GRanges, Flowering.genes.Ranges)) 
+TropicS.Fst.90.regions.Flowering= TropicS.Fst.90.regions[c(TropicS.Fst.90.regions.Flowering.overlap$queryHits), ]
+
+#Which genes?
+Flowering.genes.TropicS.Fst.90.regions= Flowering.genes[c(TropicS.Fst.90.regions.Flowering.overlap$subjectHits), ]
+Flowering.genes.TropicS.Fst.90.regions = Flowering.genes.TropicS.Fst.90.regions[!duplicated(Flowering.genes.TropicS.Fst.90.regions$ID), ]
+```
+
+
+*Tuson*
+```{r}
+#Read Tuson Fst 
+Tuson.Fst = read.table("Tuson_genic_Fst_type2.nonoverlap.Windows.txt", header = T)
+
+#remove NA and negative
+Tuson.Fst = Tuson.Fst[!is.na(Tuson.Fst$Fst), ]
+Tuson.Fst = Tuson.Fst[!Tuson.Fst$Fst < 0, ]
+
+#Turn the Tuson into genomicRanges. 
+#First get the startPos and endPos
+Tuson.Fst$Start_Stop = sub(".*\\(\\d+,\\d+\\)\\((\\d+,\\d+)\\)\\(.*", "\\1", Tuson.Fst$region)
+Tuson.Fst = separate(Tuson.Fst, col = Start_Stop,sep = ",",into = c("start", "end"))
+Tuson.Fst = Tuson.Fst %>% mutate(start = as.numeric(start), 
+                                       end = as.numeric(end))
+#Arrange it and turn it into a genomicRange object
+Tuson.Fst = Tuson.Fst %>% arrange(as.numeric(gsub("chr", "", chr)), start)
+Tuson.Fst.Ranges = GRanges(seqnames = Tuson.Fst$chr, ranges = IRanges(start = Tuson.Fst$start, end = Tuson.Fst$end))
+
+#hist? 
+hist(Tuson.Fst$Fst)
+
+### -----
+### Question 1: Are regions that contain flowering genes different than non-flowering gene regions?
+### -----
+#What is the overlap of flowering genes in Fst windows?
+Tuson.all.Flowering.overlap = as.data.frame(findOverlaps(Tuson.Fst.Ranges, Flowering.genes.Ranges))
+
+#Fst of the overlap
+Tuson.Fst.flowering.wind = Tuson.Fst[c(Tuson.all.Flowering.overlap$queryHits), ]
+
+Tuson.Fst2 = Tuson.Fst %>% anti_join(Tuson.Fst.flowering.wind, by = c("chr", "region"))
+
+#Compare distribution
+wilcox.test(Tuson.Fst.flowering.wind$Fst, Tuson.Fst2$Fst)
+
+### -----------------------------------
+### Question 2: Which flowering associated genes are in windows with high Fst?
+### -----------------------------------
+#Get a Fst values that are in the top 10%
+summary(Tuson.Fst$Fst)
+Tuson.Fst.90 = quantile(Tuson.Fst$Fst, 0.90)
+
+#Filter it and turn into a GRange 
+Tuson.Fst.90.regions = Tuson.Fst %>% filter(Fst >= Tuson.Fst.90)
+Tuson.Fst.90.regions.GRanges = GRanges(seqnames = Tuson.Fst.90.regions$chr, ranges = IRanges(start = Tuson.Fst.90.regions$start, end = Tuson.Fst.90.regions$end))
+
+#Find overlap
+Tuson.Fst.90.regions.Flowering.overlap = as.data.frame(findOverlaps(Tuson.Fst.90.regions.GRanges, Flowering.genes.Ranges))
+
+Tuson.Fst.90.regions.Flowering= Tuson.Fst.90.regions[c(Tuson.Fst.90.regions.Flowering.overlap$queryHits), ]
+mean(Tuson.Fst.90.regions.Flowering$Fst)
+
+#Which genes?
+Flowering.genes.Tuson.Fst.90.regions= Flowering.genes[c(Tuson.Fst.90.regions.Flowering.overlap$subjectHits), ]
+Flowering.genes.Tuson.Fst.90.regions = Flowering.genes.Tuson.Fst.90.regions[!duplicated(Flowering.genes.Tuson.Fst.90.regions$ID), ]
+```
+
+*Ki14xCML254 Early*
+```{r}
+#Read Ki14xCML254 Fst 
+Ki14xCML254.EG1vs11.Fst = read.table("Ki14xCML254_EarlyG1vs11_genic_Fst_type2.nonoverlap.Windows.txt", header = T)
+
+#remove NA and negative
+Ki14xCML254.EG1vs11.Fst = Ki14xCML254.EG1vs11.Fst[!is.na(Ki14xCML254.EG1vs11.Fst$Fst), ]
+Ki14xCML254.EG1vs11.Fst = Ki14xCML254.EG1vs11.Fst[!Ki14xCML254.EG1vs11.Fst$Fst < 0, ]
+
+#Turn the  Ki14xCML254.E1vs11 into genomicRanges. 
+#First get the startPos and endPos
+Ki14xCML254.EG1vs11.Fst$Start_Stop = sub(".*\\(\\d+,\\d+\\)\\((\\d+,\\d+)\\)\\(.*", "\\1", Ki14xCML254.EG1vs11.Fst$region)
+Ki14xCML254.EG1vs11.Fst = separate(Ki14xCML254.EG1vs11.Fst, col = Start_Stop,sep = ",",into = c("start", "end"))
+Ki14xCML254.EG1vs11.Fst = Ki14xCML254.EG1vs11.Fst %>% mutate(start = as.numeric(start), 
+                                                           end = as.numeric(end))
+
+#Arrange
+Ki14xCML254.EG1vs11.Fst = Ki14xCML254.EG1vs11.Fst %>% arrange(as.numeric(gsub("chr", "", chr)), start)
+
+Ki14xCML254.EG1vs11.Fst.Ranges = GRanges(seqnames = Ki14xCML254.EG1vs11.Fst$chr, ranges = IRanges(start = Ki14xCML254.EG1vs11.Fst$start, end = Ki14xCML254.EG1vs11.Fst$end))
+
+#Hist?
+hist(Ki14xCML254.EG1vs11.Fst$Fst)
+
+### -----
+### Question 1: Are regions that contain flowering genes different than non-flowering gene regions?
+### -----
+#What is the overlap of flowering genes in Fst windows?
+Ki14xCML254.EG1vs11.Flowering.overlap = as.data.frame(findOverlaps(Ki14xCML254.EG1vs11.Fst.Ranges, Flowering.genes.Ranges))
+
+#Fst of the overlap
+Ki14xCML254.EG1vs11.Fst.flowering.wind = Ki14xCML254.EG1vs11.Fst[c(Ki14xCML254.EG1vs11.Flowering.overlap$queryHits), ]
+
+Ki14xCML254.EG1vs11.Fst2 = Ki14xCML254.EG1vs11.Fst %>% anti_join(Ki14xCML254.EG1vs11.Fst.flowering.wind, by = c("chr", "region"))
+
+#Distribution comparison
+wilcox.test(Ki14xCML254.EG1vs11.Fst.flowering.wind$Fst, Ki14xCML254.EG1vs11.Fst2$Fst)
+
+
+### -----------------------------------
+### Question 2: Which flowering associated genes are in windows with high Fst?
+### -----------------------------------
+#Get a Fst values that are in the top 10%
+summary(Ki14xCML254.EG1vs11.Fst$Fst)
+Ki14xCML254.EG1vs11.Fst.90 = quantile(Ki14xCML254.EG1vs11.Fst$Fst, 0.90)
+
+#High Fst, top 10%
+Ki14xCML254.EG1vs11.Fst.90.regions = Ki14xCML254.EG1vs11.Fst %>% filter(Fst >= Ki14xCML254.EG1vs11.Fst.90)
+Ki14xCML254.EG1vs11.Fst.90.regions.GRanges = GRanges(seqnames = Ki14xCML254.EG1vs11.Fst.90.regions$chr,
+                            ranges = IRanges(start = Ki14xCML254.EG1vs11.Fst.90.regions$start, end = Ki14xCML254.EG1vs11.Fst.90.regions$end))
+
+#Find overlap
+Ki14xCML254.EG1vs11.Fst.90.regions.Flowering.overlap = as.data.frame(findOverlaps(Ki14xCML254.EG1vs11.Fst.90.regions.GRanges, Flowering.genes.Ranges))
+Ki14xCML254.EG1vs11.Fst.90.regions.Flowering = Ki14xCML254.EG1vs11.Fst.90.regions[c(Ki14xCML254.EG1vs11.Fst.90.regions.Flowering.overlap$queryHits), ]
+
+hist(Ki14xCML254.EG1vs11.Fst.90.regions.Flowering$Fst)
+
+#Which genes?
+Flowering.genes.EG1vs11.Fst.90.regions = Flowering.genes[c(Ki14xCML254.EG1vs11.Fst.90.regions.Flowering.overlap$subjectHits), ]
+
+Flowering.genes.EG1vs11.Fst.90.regions=Flowering.genes.EG1vs11.Fst.90.regions[!duplicated(Flowering.genes.EG1vs11.Fst.90.regions$ID), ]
+```
+
+
+*Ki14xCML254 Late*
+```{r}
+#Read Ki14xCML254 Fst 
+Ki14xCML254.LG1vs3.Fst = read.table("Ki14xCML254_LateG1vsLateG3_genic_Fst_type2.nonoverlap.Windows.txt", header = T)
+
+#remove NA and negative
+Ki14xCML254.LG1vs3.Fst = Ki14xCML254.LG1vs3.Fst[!is.na(Ki14xCML254.LG1vs3.Fst$Fst), ]
+Ki14xCML254.LG1vs3.Fst = Ki14xCML254.LG1vs3.Fst[!Ki14xCML254.LG1vs3.Fst$Fst < 0, ]
+
+#Turn the  Ki14xCML254.LG1vs3 into genomicRanges. 
+#First get the startPos and endPos
+Ki14xCML254.LG1vs3.Fst$Start_Stop = sub(".*\\(\\d+,\\d+\\)\\((\\d+,\\d+)\\)\\(.*", "\\1", Ki14xCML254.LG1vs3.Fst$region)
+Ki14xCML254.LG1vs3.Fst = separate(Ki14xCML254.LG1vs3.Fst, col = Start_Stop,sep = ",",into = c("start", "end"))
+Ki14xCML254.LG1vs3.Fst = Ki14xCML254.LG1vs3.Fst %>% mutate(start = as.numeric(start), 
+                                                           end = as.numeric(end))
+
+Ki14xCML254.LG1vs3.Fst = Ki14xCML254.LG1vs3.Fst %>% arrange(as.numeric(gsub("chr", "", chr)), start)
+
+#Genomic ranges
+Ki14xCML254.LG1vs3.Fst.Ranges = GRanges(seqnames = Ki14xCML254.LG1vs3.Fst$chr, ranges = IRanges(start = Ki14xCML254.LG1vs3.Fst$start, end = Ki14xCML254.LG1vs3.Fst$end))
+
+#Hist? 
+hist(Ki14xCML254.LG1vs3.Fst$Fst)
+
+### -----
+### Question 1: Are regions that contain flowering genes different than non-flowering gene regions?
+### -----
+#What is the overlap of flowering genes in Fst windows?
+Ki14xCML254.LG1vs3.Flowering.overlap = as.data.frame(findOverlaps(Ki14xCML254.LG1vs3.Fst.Ranges, Flowering.genes.Ranges))
+
+#Fst of the overlap
+Ki14xCML254.LG1vs3.Fst.flowering.wind = Ki14xCML254.LG1vs3.Fst[c(Ki14xCML254.LG1vs3.Flowering.overlap$queryHits), ]
+
+Ki14xCML254.LG1vs3.Fst2 = Ki14xCML254.LG1vs3.Fst %>% anti_join(Ki14xCML254.LG1vs3.Fst.flowering.wind, by = c("chr", "region"))
+  
+#Distribution comparision
+wilcox.test(Ki14xCML254.LG1vs3.Fst.flowering.wind$Fst, Ki14xCML254.LG1vs3.Fst2$Fst)
+
+
+
+### -----------------------------------
+### Question 2: Which flowering associated genes are in windows with high Fst?
+### -----------------------------------
+#Get a Fst values that are in the top 10%
+summary(Ki14xCML254.LG1vs3.Fst$Fst)
+
+#Get a Fst values that exceed 90% Fst, which are likely under strong selection
+Ki14xCML254.LG1vs3.Fst.90 = quantile(Ki14xCML254.LG1vs3.Fst$Fst, 0.90)
+
+#High Fst, top 10%
+Ki14xCML254.LG1vs3.Fst.90.regions = Ki14xCML254.LG1vs3.Fst %>% filter(Fst >= Ki14xCML254.LG1vs3.Fst.90)
+Ki14xCML254.LG1vs3.Fst.90.regions.GRanges = GRanges(seqnames = Ki14xCML254.LG1vs3.Fst.90.regions$chr,
+                            ranges = IRanges(start = Ki14xCML254.LG1vs3.Fst.90.regions$start, end = Ki14xCML254.LG1vs3.Fst.90.regions$end))
+
+hist(Ki14xCML254.LG1vs3.Fst.90.regions$Fst)
+#Find overlap
+Ki14xCML254.LG1vs3.Fst.90.regions.Flowering.overlap = as.data.frame(findOverlaps(Ki14xCML254.LG1vs3.Fst.90.regions.GRanges, Flowering.genes.Ranges))
+
+#Which genes?
+Flowering.genes.LG1vs3.Fst.90.regions = Flowering.genes[c(Ki14xCML254.LG1vs3.Fst.90.regions.Flowering.overlap$subjectHits), ]
+
+Flowering.genes.LG1vs3.Fst.90.regions=Flowering.genes.LG1vs3.Fst.90.regions[!duplicated(Flowering.genes.LG1vs3.Fst.90.regions$ID), ]
+```
+
+
+
+List of genes in the top 10% windows for Fst
+I want to create heatmap style table or graph
+```{r}
+#Suwan-1 flowering genes in the high Fst region
+Suwan1.df1 = Suwan.Fst.90.regions[Suwan.Fst.90.regions.Flowering.overlap$queryHits, ]
+Suwan1.df2 = Flowering.genes[Suwan.Fst.90.regions.Flowering.overlap$subjectHits, ]
+
+Suwan1.df1$Gene_ID = Suwan1.df2$ID
+Suwan1.df1$Gene_Alias = Suwan1.df2$Alias
+Suwan1.df1$Pop = "Suwan-1"
+
+#TropicS gene Fst region and genes in it
+TropicS.df1 = TropicS.Fst.90.regions[TropicS.Fst.90.regions.Flowering.overlap$queryHits, ]
+TropicS.df2 = Flowering.genes[TropicS.Fst.90.regions.Flowering.overlap$subjectHits, ]
+
+TropicS.df1$Gene_ID = TropicS.df2$ID
+TropicS.df1$Gene_Alias = TropicS.df2$Alias
+TropicS.df1$Pop = "TropicS"
+
+#Tuson gene Fst region and genes in it
+Tuson.df1 = Tuson.Fst.90.regions[Tuson.Fst.90.regions.Flowering.overlap$queryHits, ]
+Tuson.df2 = Flowering.genes[Tuson.Fst.90.regions.Flowering.overlap$subjectHits, ]
+
+Tuson.df1$Gene_ID = Tuson.df2$ID
+Tuson.df1$Gene_Alias = Tuson.df2$Alias
+Tuson.df1$Pop = "Tuson"
+
+#Ki14xCML254 Early G1 vs G11 gene Fst region and genes in it
+Ki14xCML254.EG1vs11.df1 = Ki14xCML254.EG1vs11.Fst.90.regions[Ki14xCML254.EG1vs11.Fst.90.regions.Flowering.overlap$queryHits, ]
+Ki14xCML254.EG1vs11.df2 = Flowering.genes[Ki14xCML254.EG1vs11.Fst.90.regions.Flowering.overlap$subjectHits, ]
+
+Ki14xCML254.EG1vs11.df1$Gene_ID = Ki14xCML254.EG1vs11.df2$ID
+Ki14xCML254.EG1vs11.df1$Gene_Alias = Ki14xCML254.EG1vs11.df2$Alias
+Ki14xCML254.EG1vs11.df1$Pop = "Ki14xCML254.EG1vs11"
+
+#Ki14xCML254 Late G1 vs G3 gene Fst region and genes in it
+Ki14xCML254.LG1vs3.df1 = Ki14xCML254.LG1vs3.Fst.90.regions[Ki14xCML254.LG1vs3.Fst.90.regions.Flowering.overlap$queryHits, ]
+Ki14xCML254.LG1vs3.df2 = Flowering.genes[Ki14xCML254.LG1vs3.Fst.90.regions.Flowering.overlap$subjectHits, ]
+
+Ki14xCML254.LG1vs3.df1$Gene_ID = Ki14xCML254.LG1vs3.df2$ID
+Ki14xCML254.LG1vs3.df1$Gene_Alias = Ki14xCML254.LG1vs3.df2$Alias
+Ki14xCML254.LG1vs3.df1$Pop = "Ki14xCML254.LG1vs3"
+
+#Combine them 
+list1 = list(Suwan1.df1, TropicS.df1, Tuson.df1, Ki14xCML254.EG1vs11.df1, Ki14xCML254.LG1vs3.df1)
+df1.all = do.call(rbind, list1)
+
+#hist?
+hist(df1.all$Fst)
+
+#i want to add a low, mid, and high value so get a summary
+summary(df1.all$Fst)
+
+#Graph it 
+#svg("Exp56_Genes_in_top10Fst_windows.svg", width = 16, height = 10, pointsize = 12)
+ggplot(df1.all, aes(x = Pop, y = Gene_ID, fill = Fst)) +
+  geom_tile(color = "white", width = 0.7, height = 0.7) +
+  scale_fill_gradientn(
+    colors = c("lightblue", "orange", "red"), 
+    breaks = c(0.01928, 0.18488, 0.35048), 
+    labels = c("0.01928", "0.18488", "0.35048")
+  ) +
+  theme_classic() +
+  labs(x = "Population", y = "Gene") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 6), 
+    panel.spacing.y = unit(0, "lines"), 
+    strip.background = element_blank(),  
+    strip.text = element_blank()  
+  ) +
+  coord_flip()
+
+#dev.off()
+
+
+#How about filtering for genes that only appear in at least two populations? 
+
+df1.all2 = df1.all %>%
+  group_by(Gene_ID) %>%
+  summarise(PopCount = n_distinct(Pop)) %>%
+  filter(PopCount >= 2) 
+
+df1.all2 = df1.all %>%
+  filter(Gene_ID %in% df1.all2$Gene_ID)
+
+#Graph it 
+#svglite("Exp56_Genes_in_top10_2_Fst_windows.svg", width = 10, height = 8, pointsize = 12)
+ggplot(df1.all2, aes(x = Pop, y = Gene_ID, fill = Fst)) +
+  geom_tile(color = "white", width = 0.7, height = 0.7) +
+  scale_fill_gradientn(
+    colors = c("lightblue", "orange", "red"), 
+    #values = scales::rescale(c(0.01928, 0.18488, 0.35048)),
+    breaks = c(0.01928, 0.18488, 0.35048), 
+    labels = c("0.01928", "0.18488", "0.35048")
+  ) + theme_classic() +
+  labs(x = "Population", y = "Gene") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 6), 
+    strip.background = element_blank(),  
+    strip.text = element_blank()  
+  ) + coord_flip()
+
+#dev.off()
+```
+
+
+Graph distributions 
+```{r}
+#TropicS
+ggplot(TropicS.Fst, aes(x = midPos, y = Fst, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#0072B2", "#E69F00"), length(unique(TropicS.Fst$chr)))) +
+  theme_void() + theme(
+    axis.text.x = element_text(angle = 45, vjust = 0.5, hjust=1, size = 10),  
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.title.y =  element_text(angle = 90, size = 10),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines"))
+
+ggplot(Tuson.Fst, aes(x = midPos, y = Fst, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#0072B2", "#E69F00"), length(unique(TropicS.Fst$chr)))) +
+  theme_void() + theme(
+    axis.text.x = element_text(angle = 45, vjust = 0.5, hjust=1, size = 10),  
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.title.y =  element_text(angle = 90, size = 10),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines"))
+
+ggplot(Suwan.Fst, aes(x = midPos, y = Fst, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#0072B2", "#E69F00"), length(unique(TropicS.Fst$chr)))) +
+  theme_void() + theme(
+    axis.text.x = element_text(angle = 45, vjust = 0.5, hjust=1, size = 10),  
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.title.y =  element_text(angle = 90, size = 10),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines"))
+
+ggplot(Ki14xCML254.EG1vs11.Fst, aes(x = midPos, y = Fst, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#0072B2", "#E69F00"), length(unique(TropicS.Fst$chr)))) +
+  theme_void() + theme(
+    axis.text.x = element_text(angle = 45, vjust = 0.5, hjust=1, size = 10),  
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.title.y =  element_text(angle = 90, size = 10),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines"))
+```
+
+
+
+
+
+
+
+-----------------------------------------
+Focus only on genes instead of windows
+-----------------------------------------
+
+This may not be the best way to do this because the files are large
+Pull the per site A and B, then combined them with all annotated genes.
+Calculate actual weighted Fst per gene. 
+
+
+
+These are two things I will do: 
+1. Comparing Fst distribution of all genes vs those associated with flowering
+2. Sample top 10% and assess if they occur consistently across populations 
+
+
+Read in the annotated genes
+```{r}
+library(tidyverse)
+library(GenomicRanges)
+library(rtracklayer)
+library(biomaRt)
+library(data.table)
+
+#This is from https://www.maizegdb.org/assembly
+#B73 v5
+B73.v5.annot.genes = "E:/My Drive/Butoto/PhD/Flowering study/Manuscript/Flowering_genes/Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.gff3.gz"
+B73.v5.annot.genes = as.data.frame(import(B73.v5.annot.genes, format = "gff")) %>% filter(type == "gene")
+#Change chromosome names
+names(B73.v5.annot.genes)[1] = "chr"
+
+#Turn it into GenomicRanges
+B73.v5.annot.genes.GRanges= GRanges(
+  seqnames = B73.v5.annot.genes$chr,
+  ranges = IRanges(start = B73.v5.annot.genes$start, end = B73.v5.annot.genes$end), 
+  ID = B73.v5.annot.genes$ID
+)
+```
+
+Get the list of flowering associated genes
+```{r}
+#Now, read in the list of flowering genes
+Flowering.genes = read.csv("../../Flowering_genes/Flowering_genes_list.csv")
+names(Flowering.genes)[1] = "chr"
+#Sort it
+Flowering.genes = Flowering.genes %>% arrange(as.numeric(gsub("chr", "", chr)), start)
+
+#Turn that into a GRanges
+Flowering.genes.Ranges = GRanges(seqnames = Flowering.genes$chr, ranges = IRanges(start = Flowering.genes$start, end = Flowering.genes$end), strand = "*")
+```
+
+#--------
+#Suwan-1
+#--------
+```{r}
+#Read a list of chr
+Suwan1.files = list.files(path ="Z:/ebutoto/Step2_Diversity/Suwan-1/", pattern = ".persite.fst$", full.names = T)
+
+#Keep only chr, pos, and Fst
+Suwan1.persite.comb = bind_rows(
+  lapply(Suwan1.files, function(file) {
+      read.table(file, header = FALSE)
+  }))
+#add column names
+names(Suwan1.persite.comb) = c("chr", "pos", "A", "B")
+
+#Sort it
+Suwan1.persite.comb = Suwan1.persite.comb %>% arrange(as.numeric(gsub("chr", "", chr)), pos)
+
+
+
+#Since the persite Fst does not have end. Can I just create one? 
+#Start and end position will be the same. 
+Suwan1.persite.comb.GRanges= GRanges(
+  seqnames = Suwan1.persite.comb$chr,
+  ranges = IRanges(start = Suwan1.persite.comb$pos, end = Suwan1.persite.comb$pos),
+  A = Suwan1.persite.comb$A,
+  B = Suwan1.persite.comb$B
+)
+
+#Find overlap between all the genes and the Fst 
+Suwan1.all.genes.overlaps = findOverlaps(Suwan1.persite.comb.GRanges, B73.v5.annot.genes.GRanges)
+
+#Filter the overlap in both Suwan-1 and overlap
+Suwan1.persite.overlap.A = Suwan1.persite.comb.GRanges[queryHits(Suwan1.all.genes.overlaps)]$A
+Suwan1.persite.overlap.B = Suwan1.persite.comb.GRanges[queryHits(Suwan1.all.genes.overlaps)]$B
+B73.v5.annot.genes.overlap = B73.v5.annot.genes.GRanges[subjectHits(Suwan1.all.genes.overlaps)]$ID
+
+#Create a table
+Suwan1.Fst.genes = data.table(ID = B73.v5.annot.genes.overlap, A = Suwan1.persite.overlap.A, B = Suwan1.persite.overlap.B)
+
+#Get the weighted estimate of Fst as the ratio of sum of A values divided by sum of A + B values, Reynolds et al 1983 Genetics
+Suwan1.Fst.genes.mean = Suwan1.Fst.genes %>% group_by(ID) %>% summarise(Fst_weighted = sum(A, na.rm = T)/(sum(A, na.rm = T) + sum(B, na.rm = T)), 
+                                                     number_sites = n())
+
+#Get rid of those with small width
+Suwan1.Fst.genes.mean = Suwan1.Fst.genes.mean[!Suwan1.Fst.genes.mean$number_sites < 50, ]
+
+#Compare a few genes to the annotated files
+#Zm00001eb178310: width is 50 in Suwan1.all.genes.mean and 1587, so we are missing sites in sequencing
+#Zm00001eb000010: width is 5529 in Suwan1.all.genes.mean and 5588 in annotation. 
+#Check a few more
+
+#Remove negative Fst, unbiased estimator
+Suwan1.Fst.genes.mean = Suwan1.Fst.genes.mean[!Suwan1.Fst.genes.mean$Fst_weighted < 0,]
+
+
+#hist
+sum(Suwan1.Fst.genes.mean$ID %in% B73.v5.annot.genes$ID)
+hist(Suwan1.Fst.genes.mean$Fst_weighted)
+
+#mean compared to gene vs window
+mean(Suwan.Fst$Fst)
+mean(Suwan1.Fst.genes.mean$Fst_weighted)
+
+#save it 
+#write.csv(Suwan1.Fst.genes.mean, "Suwan1_weighted_Fst_genes_mean.csv", row.names = F)
+```
+
+What is the distribution comparison  between flowering associated genes and non?
+```{r}
+#Filter those associated with flowering 
+Flowering.genes.Suwan1 = Suwan1.Fst.genes.mean[Suwan1.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#hist
+hist(Flowering.genes.Suwan1$Fst_weighted)
+
+#Remove them from the main df
+Suwan1.Fst.genes.mean2 = Suwan1.Fst.genes.mean[!Suwan1.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#W = 4825444, p-value = 0.4523
+wilcox.test(Flowering.genes.Suwan1$Fst_weighted, Suwan1.Fst.genes.mean2$Fst_weighted)
+
+hist(Flowering.genes.Suwan1$Fst_weighted)
+
+hist(Suwan1.Fst.genes.mean2$Fst_weighted)
+
+
+ggpubr::ggdensity(Flowering.genes.Suwan1, x = "Fst_weighted")
+ggpubr::ggdensity(Suwan1.Fst.genes.mean2, x = "Fst_weighted")
+
+ggplot(Flowering.genes.Suwan1, aes(x = Fst_weighted)) +
+  geom_histogram()
+```
+
+
+Graph it
+```{r}
+Suwan1.hd = left_join(Suwan1.Fst.genes.mean, B73.v5.annot.genes, by = "ID")
+#Add a mid position 
+Suwan1.hd$midPos = (Suwan1.hd$start + Suwan1.hd$end)/2
+
+A = ggplot(Suwan1.hd, aes(x = midPos, y = Fst_weighted, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#8e6ca8ff", "#8e6ca8ff"), length(unique(Suwan1.hd$chr)))) +
+  theme_void() + theme(
+    axis.title.x = element_blank(),
+   # axis.text.x = element_text(angle = 45, vjust = 0.5, hjust=1, size = 10),  
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.text.y = element_text(angle = 0, vjust = 0.5, hjust=1, size = 10), 
+    axis.title.y =  element_text(angle = 90, size = 10),
+    strip.text = element_blank(),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines")) + ylim(c(0, 0.37))
+```
+
+
+
+
+#--------
+#TropicS
+#--------
+```{r}
+#Read all chr
+TropicS.files = list.files(path ="Z:/ebutoto/Step2_Diversity/TropicS/", pattern = ".persite.fst$", full.names = T)
+
+#Keep only chr, pos, A, and B
+TropicS.persite.comb = bind_rows(
+  lapply(TropicS.files, function(file) {
+      read.table(file, header = FALSE)
+  }))
+#add column names
+names(TropicS.persite.comb) = c("chr", "pos", "A", "B")
+
+#Sort it
+TropicS.persite.comb = TropicS.persite.comb %>% arrange(as.numeric(gsub("chr", "", chr)), pos)
+
+
+#Since the persite Fst does not have end. Can I just create one? 
+#Start and end position will be the same. 
+TropicS.persite.comb.GRanges= GRanges(
+  seqnames = TropicS.persite.comb$chr,
+  ranges = IRanges(start = TropicS.persite.comb$pos, end = TropicS.persite.comb$pos),
+  A = TropicS.persite.comb$A,
+  B = TropicS.persite.comb$B
+)
+
+#Find overlap between all the genes and the Fst 
+TropicS.all.genes.overlaps = findOverlaps(TropicS.persite.comb.GRanges, B73.v5.annot.genes.GRanges)
+
+#Filter the overlap in both TropicS and overlap
+TropicS.persite.overlap.A = TropicS.persite.comb.GRanges[queryHits(TropicS.all.genes.overlaps)]$A
+TropicS.persite.overlap.B = TropicS.persite.comb.GRanges[queryHits(TropicS.all.genes.overlaps)]$B
+B73.v5.annot.genes.overlap.TropicS = B73.v5.annot.genes.GRanges[subjectHits(TropicS.all.genes.overlaps)]$ID
+
+#Create a table
+TropicS.Fst.genes = data.table(ID = B73.v5.annot.genes.overlap.TropicS, A = TropicS.persite.overlap.A, B = TropicS.persite.overlap.B)
+
+#Get the weighted estimate of Fst as the ratio of sum of A values divided by sum of A + B values, Reynolds et al 1983 Genetics
+TropicS.Fst.genes.means = TropicS.Fst.genes %>% group_by(ID) %>% summarise(Fst_weighted = sum(A, na.rm = T)/(sum(A, na.rm = T) + sum(B, na.rm = T)), 
+                                                     number_sites = n())
+
+#Get rid of those with small width
+TropicS.Fst.genes.mean = TropicS.Fst.genes.means[!TropicS.Fst.genes.means$number_sites < 50, ]
+
+#Compare a few genes to the annotated files
+#Zm00001eb000550: width is 4550 in TropicS.Fst.genes.mean and 4607 in B73 annotated, so we are missing sites in sequencing
+#Zm00001eb238440: width is 651 in TropicS.Fst.genes and 652 in annotation. 
+#Check a few more
+
+#Remove negative Fst, unbiased estimator
+TropicS.Fst.genes.mean = TropicS.Fst.genes.mean[!TropicS.Fst.genes.mean$Fst_weighted < 0,]
+
+
+summary(TropicS.Fst.genes.mean$Fst_weighted)
+hist(TropicS.Fst.genes.mean$Fst_weighted)
+
+#write.csv(TropicS.Fst.genes.mean, "TropicS_Fst_genes_mean.csv", row.names = F)
+```
+
+What is the distribution comparison? 
+```{r}
+sum(Flowering.genes$ID %in% TropicS.Fst.genes.mean$ID)
+
+Flowering.genes.TropicS = TropicS.Fst.genes.mean[TropicS.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#Remove them from the main df
+TropicS.Fst.genes.mean2 = TropicS.Fst.genes.mean[!TropicS.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#W = 4553844, p-value = 0.5382
+wilcox.test(Flowering.genes.TropicS$Fst_weighted, TropicS.Fst.genes.mean2$Fst_weighted)
+```
+Graph it
+```{r}
+TropicS.hd = left_join(TropicS.Fst.genes.mean, B73.v5.annot.genes, by = "ID")
+#Add a mid position 
+TropicS.hd$midPos = (TropicS.hd$start + TropicS.hd$end)/2
+
+B= ggplot(TropicS.hd, aes(x = midPos, y = Fst_weighted, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#1a9850ff", "#1a9850ff"), length(unique(TropicS.hd$chr)))) +
+  theme_void() + theme(
+    axis.title.x = element_blank(),
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.text.y = element_text(angle = 0, vjust = 0.5, hjust=1, size = 10), 
+    axis.title.y =  element_text(angle = 90, size = 10),
+    strip.text = element_blank(),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines")) + ylim(c(0, 0.37))
+
+
+
+```
+
+#--------
+#Tuson
+#--------
+```{r}
+#Read all chr
+Tuson.files = list.files(path ="Z:/ebutoto/Step2_Diversity/Tuson/", pattern = ".persite.fst$", full.names = T)
+
+#Keep only chr, pos, A, and B
+Tuson.persite.comb = bind_rows(
+  lapply(Tuson.files, function(file) {
+      read.table(file, header = FALSE)
+  }))
+#add column names
+names(Tuson.persite.comb) = c("chr", "pos", "A", "B")
+
+#Sort it
+Tuson.persite.comb = Tuson.persite.comb %>% arrange(as.numeric(gsub("chr", "", chr)), pos)
+
+
+#Since the persite Fst does not have end. Can I just create one? 
+#Start and end position will be the same. 
+Tuson.persite.comb.GRanges= GRanges(
+  seqnames = Tuson.persite.comb$chr,
+  ranges = IRanges(start = Tuson.persite.comb$pos, end = Tuson.persite.comb$pos),
+  A = Tuson.persite.comb$A,
+  B = Tuson.persite.comb$B
+)
+
+#Find overlap between all the genes and the Fst 
+Tuson.all.genes.overlaps = findOverlaps(Tuson.persite.comb.GRanges, B73.v5.annot.genes.GRanges)
+
+#Filter the overlap in both Tuson and overlap
+Tuson.persite.overlap.A = Tuson.persite.comb.GRanges[queryHits(Tuson.all.genes.overlaps)]$A
+Tuson.persite.overlap.B = Tuson.persite.comb.GRanges[queryHits(Tuson.all.genes.overlaps)]$B
+B73.v5.annot.genes.overlap.Tuson = B73.v5.annot.genes.GRanges[subjectHits(Tuson.all.genes.overlaps)]$ID
+
+#Create a table
+Tuson.Fst.genes = data.table(ID = B73.v5.annot.genes.overlap.Tuson, A = Tuson.persite.overlap.A, B = Tuson.persite.overlap.B)
+
+#Get the weighted estimate of Fst as the ratio of sum of A values divided by sum of A + B values, Reynolds et al 1983 Genetics
+Tuson.Fst.genes.means = Tuson.Fst.genes %>% group_by(ID) %>% summarise(Fst_weighted = sum(A, na.rm = T)/(sum(A, na.rm = T) + sum(B, na.rm = T)), 
+                                                     number_sites = n())
+
+#Get rid of those with small width
+Tuson.Fst.genes.means = Tuson.Fst.genes.means[!Tuson.Fst.genes.means$number_sites < 50, ]
+
+
+#Remove negative Fst, unbiased estimator
+Tuson.Fst.genes.means = Tuson.Fst.genes.means[!Tuson.Fst.genes.means$Fst_weighted < 0,]
+
+summary(Tuson.Fst.genes.means$Fst_weighted)
+hist(Tuson.Fst.genes.means$Fst_weighted)
+
+#save
+#write.csv(Tuson.Fst.genes.means, "Tuson_Fst_genes_mean.csv", row.names = F)
+```
+
+What is the distribution comparison? 
+```{r}
+sum(Flowering.genes$ID %in% Tuson.Fst.genes.means$ID)
+
+Flowering.genes.Tuson = Tuson.Fst.genes.means[Tuson.Fst.genes.means$ID %in% Flowering.genes$ID, ]
+
+#Remove them from the main df
+Tuson.Fst.genes.mean2 = Tuson.Fst.genes.means[!Tuson.Fst.genes.means$ID %in% Flowering.genes$ID, ]
+
+#W = 4462995, p-value = 0.094
+wilcox.test(Flowering.genes.Tuson$Fst_weighted, Tuson.Fst.genes.mean2$Fst_weighted)
+```
+
+Graph it
+```{r}
+Tuson.hd = left_join(Tuson.Fst.genes.means, B73.v5.annot.genes, by = "ID")
+#Add a mid position 
+Tuson.hd$midPos = (Tuson.hd$start + Tuson.hd$end)/2
+
+C = ggplot(Tuson.hd, aes(x = midPos, y = Fst_weighted, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#a6611aff", "#a6611aff"), length(unique(Tuson.hd$chr)))) +
+  theme_void() + theme(
+    axis.title.x = element_blank(),
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.text.y = element_text(angle = 0, vjust = 0.5, hjust=1, size = 10), 
+    axis.title.y =  element_text(angle = 90, size = 10),
+    strip.text = element_blank(),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines")) + ylim(c(0, 0.37))
+
+
+```
+
+
+
+#---------------------------
+#Ki14xCML254 Early G1 vs G11
+#---------------------------
+```{r}
+#Read all chr
+EG1vG11.files = list.files(path ="Z:/ebutoto/Step2_Diversity/Ki14xCML254/", pattern = "^Early_G1.Early_G11.*\\.persite\\.fst$", full.names = T)
+
+#Keep only chr, pos, A, and B
+EG1vG11.persite.comb = bind_rows(
+  lapply(EG1vG11.files, function(file) {
+      read.table(file, header = FALSE)
+  }))
+#add column names
+names(EG1vG11.persite.comb) = c("chr", "pos", "A", "B")
+
+#Sort it
+EG1vG11.persite.comb = EG1vG11.persite.comb %>% arrange(as.numeric(gsub("chr", "", chr)), pos)
+
+
+#Since the persite Fst does not have end. Can I just create one? 
+#Start and end position will be the same. 
+EG1vG11.persite.comb.GRanges= GRanges(
+  seqnames = EG1vG11.persite.comb$chr,
+  ranges = IRanges(start = EG1vG11.persite.comb$pos, end = EG1vG11.persite.comb$pos),
+  A = EG1vG11.persite.comb$A,
+  B = EG1vG11.persite.comb$B
+)
+
+#Find overlap between all the genes and the Fst 
+EG1vG11.all.genes.overlaps = findOverlaps(EG1vG11.persite.comb.GRanges, B73.v5.annot.genes.GRanges)
+
+#Filter the overlap in both EG1vsG11 and overlap
+EG1vG11.persite.overlap.A = EG1vG11.persite.comb.GRanges[queryHits(EG1vG11.all.genes.overlaps)]$A
+EG1vG11.persite.overlap.B = EG1vG11.persite.comb.GRanges[queryHits(EG1vG11.all.genes.overlaps)]$B
+B73.v5.annot.genes.overlap.EG1vG11 = B73.v5.annot.genes.GRanges[subjectHits(EG1vG11.all.genes.overlaps)]$ID
+
+#Create a table
+EG1vG11.Fst.genes = data.table(ID = B73.v5.annot.genes.overlap.EG1vG11, A = EG1vG11.persite.overlap.A, B = EG1vG11.persite.overlap.B)
+
+#Get the weighted estimate of Fst as the ratio of sum of A values divided by sum of A + B values, Reynolds et al 1983 Genetics
+EG1vG11.Fst.genes.mean = EG1vG11.Fst.genes %>% group_by(ID) %>% summarise(Fst_weighted = sum(A, na.rm = T)/(sum(A, na.rm = T) + sum(B, na.rm = T)), 
+                                                     number_sites = n())
+
+#Get rid of those with small width
+EG1vG11.Fst.genes.mean = EG1vG11.Fst.genes.mean[!EG1vG11.Fst.genes.mean$number_sites < 50, ]
+
+#Compare a few genes to the annotated files
+#Zm00001eb353020: width is 643 in EG1vG11 and 10623 in B73 annotated, so we are missing sites in sequencing
+#Zm00001eb037100: width is 1846 in EG1vG11 and 1971 in annotation. 
+#Check a few more
+
+#Remove negative Fst, unbiased estimator
+EG1vG11.Fst.genes.mean = EG1vG11.Fst.genes.mean[!EG1vG11.Fst.genes.mean$Fst_weighted < 0,]
+
+
+summary(EG1vG11.Fst.genes.mean$Fst_weighted)
+hist(EG1vG11.Fst.genes.mean$Fst_weighted)
+
+#save
+#write.csv(EG1vG11.Fst.genes.mean, "EG1vG11_Fst_genes_mean.csv", row.names = F)
+```
+
+What is the distribution comparison? 
+```{r}
+sum(Flowering.genes$ID %in% EG1vG11.Fst.genes.mean$ID)
+
+Flowering.genes.EG1vG11 = EG1vG11.Fst.genes.mean[EG1vG11.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#Remove them from the main df
+EG1vG11.Fst.genes.mean2 = EG1vG11.Fst.genes.mean[!EG1vG11.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#W = 4374124, p-value = 0.3694
+wilcox.test(Flowering.genes.EG1vG11$Fst_weighted, EG1vG11.Fst.genes.mean$Fst_weighted)
+```
+
+Graph it
+```{r}
+EG1vG11.hd = left_join(EG1vG11.Fst.genes.mean, B73.v5.annot.genes, by = "ID")
+#Add a mid position 
+EG1vG11.hd$midPos = (EG1vG11.hd$start + EG1vG11.hd$end)/2
+
+D = ggplot(EG1vG11.hd, aes(x = midPos, y = Fst_weighted, color = as.factor(chr))) +
+  geom_point(alpha = 0.75, size = 1.2) + facet_wrap(~ chr, scales = "free_x", nrow = 1) + 
+  scale_color_manual(values = rep(c("#fdae61ff", "#fdae61ff"), length(unique(EG1vG11.hd$chr)))) +
+  theme_void() + theme(
+    axis.title.x = element_blank(),
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.text.y = element_text(angle = 0, vjust = 0.5, hjust=1, size = 10), 
+    axis.title.y =  element_text(angle = 90, size = 10),
+    legend.position = "none", 
+    panel.spacing.x = unit(0, "lines")) + ylim(c(0, 0.37))
+```
+
+
+
+Graph all
+```{r}
+#svg("Exp56_all_Fst_genes_2.svg", width = 10, height = 12)
+ggpubr::ggarrange(D, A,B, C, nrow = 4, align = "hv")
+#dev.off()
+```
+
+
+
+
+#---------------------------
+#Ki14xCML254 Late G1 vs G3
+#---------------------------
+```{r}
+#Read all chr
+LG1vG3.files = list.files(path ="Z:/ebutoto/Step2_Diversity/Ki14xCML254/", pattern = "^Late_G1.*\\.persite\\.fst$", full.names = T)
+
+
+#Keep only chr, pos, A, and B
+LG1vG3.persite.comb = bind_rows(
+  lapply(LG1vG3.files, function(file) {
+      read.table(file, header = FALSE)
+  }))
+#add column names
+names(LG1vG3.persite.comb) = c("chr", "pos", "A", "B")
+
+#Sort it
+LG1vG3.persite.comb = LG1vG3.persite.comb %>% arrange(as.numeric(gsub("chr", "", chr)), pos)
+
+
+#Since the persite Fst does not have end. Can I just create one? 
+#Start and end position will be the same. 
+LG1vG3.persite.comb.GRanges= GRanges(
+  seqnames = LG1vG3.persite.comb$chr,
+  ranges = IRanges(start = LG1vG3.persite.comb$pos, end = LG1vG3.persite.comb$pos),
+  A = LG1vG3.persite.comb$A,
+  B = LG1vG3.persite.comb$B
+)
+
+#Find overlap between all the genes and the Fst 
+LG1vG3.persite.genes.overlaps = findOverlaps(LG1vG3.persite.comb.GRanges, B73.v5.annot.genes.GRanges)
+
+#Filter the overlap in both LG1vG3 and overlap
+LG1vG3.persite.overlap.A = LG1vG3.persite.comb.GRanges[queryHits(LG1vG3.persite.genes.overlaps)]$A
+LG1vG3.persite.overlap.B = LG1vG3.persite.comb.GRanges[queryHits(LG1vG3.persite.genes.overlaps)]$B
+B73.v5.annot.genes.overlap.LG1vG3 = B73.v5.annot.genes.GRanges[subjectHits(LG1vG3.persite.genes.overlaps)]$ID
+
+#Create a table
+LG1vG3.Fst.genes = data.table(ID = B73.v5.annot.genes.overlap.LG1vG3, A = LG1vG3.persite.overlap.A, B = LG1vG3.persite.overlap.B)
+
+#Get the weighted estimate of Fst as the ratio of sum of A values divided by sum of A + B values, Reynolds et al 1983 Genetics
+LG1vG3.Fst.genes.mean = LG1vG3.Fst.genes %>% group_by(ID) %>% summarise(Fst_weighted = sum(A, na.rm = T)/(sum(A, na.rm = T) + sum(B, na.rm = T)), 
+                                                     number_sites = n())
+
+#Get rid of those with small width
+LG1vG3.Fst.genes.mean = LG1vG3.Fst.genes.mean[!LG1vG3.Fst.genes.mean$number_sites < 50, ]
+
+#Compare a few genes to the annotated files
+#Zm00001eb000190: width is 27611 in LG1vG3 and 28060 in B73 annotated, so we are missing sites in sequencing
+#Check a few more
+
+#Remove negative Fst, unbiased estimator
+LG1vG3.Fst.genes.mean = LG1vG3.Fst.genes.mean[!LG1vG3.Fst.genes.mean$Fst_weighted < 0,]
+
+
+summary(LG1vG3.Fst.genes.mean$Fst_weighted)
+hist(LG1vG3.Fst.genes.mean$Fst_weighted)
+
+
+#save
+#write.csv(LG1vG3.Fst.genes.mean, "LG1vG3_Fst_genes_mean.csv", row.names = F)
+```
+
+What is the distribution comparison? 
+```{r}
+sum(Flowering.genes$ID %in% LG1vG3.Fst.genes.mean$ID)
+
+Flowering.genes.LG1vG3 = LG1vG3.Fst.genes.mean[LG1vG3.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#Remove them from the main df
+LG1vG3.Fst.genes.mean2 = LG1vG3.Fst.genes.mean[!LG1vG3.Fst.genes.mean$ID %in% Flowering.genes$ID, ]
+
+#W = 4549796, p-value = 0.7355
+wilcox.test(Flowering.genes.LG1vG3$Fst_weighted, LG1vG3.Fst.genes.mean2$Fst_weighted)
+```
+
+
+
+
+
+
+
+
+List of genes in the top 10% windows for Fst
+I want to create heatmap style table or graph
+```{r}
+#Suwan-1 genes with Fst values in the top 10%
+Suwan1.Fst.genes.mean.90 = quantile(Suwan1.Fst.genes.mean$Fst_weighted, 0.90)
+
+Suwan1.gene.df1 = Suwan1.Fst.genes.mean %>% filter(Fst_weighted >= Suwan1.Fst.genes.mean.90)
+Suwan1.gene.df1$Pop = "Suwan-1"
+
+#TropicS genes with Fst values in the top 10%
+TropicS.Fst.genes.mean.90 = quantile(TropicS.Fst.genes.mean$Fst_weighted, 0.90)
+
+TropicS.gene.df1 = TropicS.Fst.genes.mean %>% filter(Fst_weighted >= TropicS.Fst.genes.mean.90)
+TropicS.gene.df1$Pop = "TropicS"
+
+#Tuson genes with Fst values in the top 10%
+Tuson.Fst.genes.mean.90 = quantile(Tuson.Fst.genes.means$Fst_weighted, 0.90)
+
+Tuson.gene.df1 = Tuson.Fst.genes.means %>% filter(Fst_weighted >= Tuson.Fst.genes.mean.90)
+Tuson.gene.df1$Pop = "Tuson"
+
+
+#Ki14xCML254 Early G1 vs G11 gene with Fst values in the top 10%
+Ki14xCML254.EG1vs11.Fst.genes.mean.90 = quantile(EG1vG11.Fst.genes.mean$Fst_weighted, 0.90)
+
+Ki14xCML254.EG1vs11.gene.df1 = EG1vG11.Fst.genes.mean %>% filter(Fst_weighted >= Ki14xCML254.EG1vs11.Fst.genes.mean.90)
+Ki14xCML254.EG1vs11.gene.df1$Pop = "Ki14xCML254.EG1vs11"
+
+
+#Ki14xCML254 Late G1 vs G3 gene Fst region and genes in it
+Ki14xCML254.LG1vs3.Fst.genes.mean.90 = quantile(LG1vG3.Fst.genes.mean$Fst_weighted, 0.90)
+
+Ki14xCML254.LG1vs3.gene.df1 = LG1vG3.Fst.genes.mean %>% filter(Fst_weighted >= Ki14xCML254.LG1vs3.Fst.genes.mean.90)
+Ki14xCML254.LG1vs3.gene.df1$Pop = "Ki14xCML254.LG1vs3"
+
+
+#Combine them 
+list2 = list(Suwan1.gene.df1, TropicS.gene.df1, Tuson.gene.df1, Ki14xCML254.EG1vs11.gene.df1, Ki14xCML254.LG1vs3.gene.df1)
+df1.gene.all = do.call(rbind, list2)
+
+#Pull out only genes associated with flowering time
+df1.gene.all.flowering = df1.gene.all[df1.gene.all$ID %in% Flowering.genes$ID, ]
+
+#summary
+summary(df1.gene.all.flowering$Fst_weighted)
+
+#Graph it 
+#svg("Exp56_Genes_in_top10Fst_genes.svg", width = 16, height = 10, pointsize = 12)
+ggplot(df1.gene.all.flowering, aes(x = Pop, y = ID, fill = Fst_weighted)) +
+  geom_tile(color = "white", width = 0.7, height = 0.7) +
+  scale_fill_gradientn(
+    colors = c("lightblue", "orange", "red"), 
+    breaks = c(0.02301 , 0.13451, 0.24601 ), 
+    labels = c(0.02301 , 0.13451, 0.24601 )
+  ) +
+  theme_classic() +
+  labs(x = "Population", y = "Gene") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 6), 
+    panel.spacing.y = unit(0, "lines"), 
+    strip.background = element_blank(),  
+    strip.text = element_blank()  
+  ) +
+  coord_flip()
+
+#dev.off()
+
+
+#How about filtering for genes that only appear in at least two populations? 
+
+df1.gene.all.flowering2 = df1.gene.all.flowering %>%
+  group_by(ID) %>%
+  summarise(PopCount = n_distinct(Pop)) %>%
+  filter(PopCount >= 2) 
+
+df1.gene.all.flowering3 = df1.gene.all.flowering %>%
+  filter(ID %in% df1.gene.all.flowering2$ID)
+
+#Graph it 
+#svglite("Exp56_all_Fst_Genes_in_top10_atleast2pop.svg", width = 10, height = 8, pointsize = 12)
+ggplot(df1.gene.all.flowering3, aes(x = Pop, y = ID, fill = Fst_weighted)) +
+  geom_tile(color = "white", width = 0.7, height = 0.7) +
+  scale_fill_gradientn(
+    colors = c("lightblue", "orange", "red"), 
+    breaks = c(0.02301 , 0.13451, 0.24601 ), 
+    labels = c(0.02301 , 0.13451, 0.24601 )
+  ) + theme_classic() +
+  labs(x = "Population", y = "Gene") +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    axis.text.y = element_text(size = 6), 
+    strip.background = element_blank(),  
+    strip.text = element_blank()  
+  ) + coord_flip()
+
+#dev.off()
+```
+
+
+How about show the distributio of Fst of flowering associated genes?
+```{r}
+#Highlight a few genes
+#cct10, mads69, zcn8, gigantea1, rap2, cct9
+Flowering.genes$ID = as.character(Flowering.genes$ID)
+
+key.genes = c("Zm00001eb418700", "Zm00001eb143080", "Zm00001eb353250",
+              "Zm00001eb337600", "Zm00001eb355240", "Zm00001eb391230")
+df3.highlight = df2.all[df2.all$ID %in% key.genes, ]
+
+
+ggplot(data = df2.all, aes(Pop, mean_Fst)) + geom_boxplot() +
+  geom_point(data = df3.highlight, aes(Pop, mean_Fst), col = "maroon") +
+  coord_flip() + ggrepel::geom_text_repel(data = df3.highlight, aes(Pop, mean_Fst, label = ID), max.overlaps=nrow(df3.highlight))
+
+ggpubr::ggboxplot(df2.all, x = "Pop", y = "mean_Fst",
+                  add = "jitter",
+                  palette = "jco") +
+  geom_point(data = df3.highlight,
+             aes(x = Pop, y = mean_Fst),
+             color = "red",
+             size = 3) +
+  coord_flip() +
+  theme_minimal()
+
+
+#Distribution of flowering genes across all population
+df5.all = df2.all[df2.all$ID %in% Flowering.genes$ID, ]
+
+#Add description
+df5.all = left_join(df5.all, Flowering.genes, by = "ID")
+
+ggplot(data = df5.all, aes(Pop, mean_Fst)) + geom_boxplot() + coord_flip() + theme_minimal()
+
+ggpubr::ggboxplot(df5.all, x = "Pop", y= "mean_Fst") + coord_flip()
+
+ggplot(data = df5.all, aes(Pop, mean_Fst)) + geom_boxplot() +
+  geom_point(data = df3.highlight, aes(Pop, mean_Fst), col = "maroon") +
+  coord_flip() + ggrepel::geom_text_repel(data = df3.highlight, aes(Pop, mean_Fst, label = ID), max.overlaps=nrow(df3.highlight))
+
+```
+
+
+Read in the list of genes and their associated Fst mean
+I want to graph them
+```{r}
+#Suwan-1
+Suwan1.Fst.genes.mean = read.csv("Suwan1_Fst_genes_mean.csv")
+Suwan1.Fst.genes.mean$Pop = "Suwan-1"
+
+#TropicS
+TropicS.Fst.genes.mean = read.csv("TropicS_Fst_genes_mean.csv")
+TropicS.Fst.genes.mean$Pop = "TropicS"
+
+#Tuson
+Tuson.Fst.genes.mean = read.csv("Tuson_Fst_genes_mean.csv")
+Tuson.Fst.genes.mean$Pop = "Tuson"
+
+#Ki14xCML254 Early G1 vs 11
+EG1vG11.Fst.genes.mean = read.csv("EG1vG11_Fst_genes_mean.csv")
+EG1vG11.Fst.genes.mean$Pop = "Early G1vs11"
+
+#Ki14xCML254 Late G1 vs 3
+LG1vG3.Fst.genes.mean = read.csv("LG1vG3_Fst_genes_mean.csv")
+LG1vG3.Fst.genes.mean$Pop = "Late G1vs3"
+
+
+#Combine them all
+list2 = list(Suwan1.Fst.genes.mean, TropicS.Fst.genes.mean, Tuson.Fst.genes.mean, EG1vG11.Fst.genes.mean, LG1vG3.Fst.genes.mean)
+df2.all = do.call(rbind, list2)
+
+#Remove genes that are have low sites
+df2.all = df2.all[df2.all$number_sites > 100, ]
+
+#Box plot
+ggplot(df2.all, aes(x = Pop, y = Fst_weighted)) + geom_boxplot() + coord_flip()
+
+#Highlight a few genes
+#cct10, mads69, zcn8, gigantea1, rap2, cct9
+Flowering.genes$ID = as.character(Flowering.genes$ID)
+
+key.genes = c("Zm00001eb418700", "Zm00001eb143080", "Zm00001eb353250",
+              "Zm00001eb337600", "Zm00001eb355240", "Zm00001eb391230")
+df3.highlight = df2.all[df2.all$ID %in% key.genes, ]
+
+
+ggplot(data = df2.all, aes(Pop, mean_Fst)) + geom_boxplot() +
+  geom_point(data = df3.highlight, aes(Pop, mean_Fst), col = "maroon") +
+  coord_flip() + ggrepel::geom_text_repel(data = df3.highlight, aes(Pop, mean_Fst, label = ID), max.overlaps=nrow(df3.highlight))
+
+ggpubr::ggboxplot(df2.all, x = "Pop", y = "mean_Fst",
+                  add = "jitter",
+                  palette = "jco") +
+  geom_point(data = df3.highlight,
+             aes(x = Pop, y = mean_Fst),
+             color = "red",
+             size = 3) +
+  coord_flip() +
+  theme_minimal()
+
+
+#Distribution of flowering genes across all population
+df5.all = df2.all[df2.all$ID %in% Flowering.genes$ID, ]
+
+#Add description
+df5.all = left_join(df5.all, Flowering.genes, by = "ID")
+
+ggplot(data = df5.all, aes(Pop, mean_Fst)) + geom_boxplot() + coord_flip() + theme_minimal()
+
+ggpubr::ggboxplot(df5.all, x = "Pop", y= "mean_Fst") + coord_flip()
+
+ggplot(data = df5.all, aes(Pop, mean_Fst)) + geom_boxplot() +
+  geom_point(data = df3.highlight, aes(Pop, mean_Fst), col = "maroon") +
+  coord_flip() + ggrepel::geom_text_repel(data = df3.highlight, aes(Pop, mean_Fst, label = ID), max.overlaps=nrow(df3.highlight))
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
