@@ -16,7 +16,7 @@ Analyses conducted in this order:
 6.  Create Granges objects from B73 annotation GFF:  
      [GFF_to_Granges.R](GFF_to_GRanges.R) (R script)
 7. Create Granges only for candidate genes:  
-     [Candidate_Gene_Granges.R](Candidate_Gene_GRanges.R) (R script) 
+     [Candidate_Gene_Granges.R](Candidate_Gene_Granges.R) (R script) 
 8. Compute pairwise sequence diversity statistics (thetas) for candidate genes in each population:  
      [Thetas_Candidate_Genes.sh](Thetas_Candidate_Genes.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
      [Thetas_Candidate_Genes.slurm](Thetas_Candidate_Genes.slurm) (batch job file for a single population USDA CERES slurm)  
