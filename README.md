@@ -22,7 +22,7 @@ Analyses conducted in this order:
      [Thetas_Candidate_Genes.slurm](Thetas_Candidate_Genes.slurm) (batch job file for a single population USDA CERES slurm)  
      [Thetas_Candidate_Genes.R](Thetas_Candidate_Genes.R) (R script executed with command line arguments for each population/generation to compute thetas for each gene)
 9.  Create simplified vcf for all variant positions (but no snp calls) and augment with Variant Effect Predictor information to later separate results between synonymous and nonsynonymous coding variants:  
-     [Create_vcf_template_file.R](Create_vcf_template_file.R) (Rscript to create the vcf template)  
+     [Create_vcf_template_file.Rmd](Create_vcf_template_file.Rmd) (Rscript to create the vcf template)  
      [run_VEP.sh](run_VEP.sh) (bash shell script to run VEP and output updated vcf with annotation information
 10. Compute pairwise sequence diversity statistics (thetas) for coding sequences and separating results for synonymous and non-synonymous sites:  
      [tP_synonymous_vs_NS.sh](tP_synonymous_vs_NS.sh) (bash shell script to loop over populations/generations and execute a separate batch job for each on USDA CERES slurm)  
