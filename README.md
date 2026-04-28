@@ -42,6 +42,6 @@ Analyses conducted in this order:
 15. Compute genotypic standard deviations for traits for each population/generation. Test significance of changes in population means over generations of selection
      [Exp56_Analysis_Step2.Rmd](Exp56_Analysis_Step2.Rmd) (R markdown script)
 16. Connect phenotypic and genotypic information and plot changes in sequence variation along with changes in phenotypic variation due to selection.
-     [Exp56_Step2_PhenoGeno.Rmd](Exp56_Analysis_Step2_PhenoGeno.Rmd) (R markdown script)   
+     [Exp56_Step2_PhenoGeno.Rmd](Exp56_Step2_PhenoGeno.Rmd) (R markdown script)   
 17. Fit GBLUP model to all populations together using estimated genetic covariance matrix output form angsd pca step and line means from each environment:  
      [All_pops_GBLUP.Rmd](All_pops_GBLUP.Rmd) (R markdown script, requires Asreml-R commercial package)
