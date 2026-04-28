@@ -38,9 +38,9 @@ Analyses conducted in this order:
 13. Summarize and plot Fst results
      [Step2_Fst_summary.Rmd](Step2_Fst_summary.Rmd) (R markdown script)
 14. Compute growing degree days, line means per location and across environments.
-     [Step1_Analysis_Pheno.Rmd](Step1_Pheno.Rmd) (R markdown script)
+     [Exp56_Analysis_Step1.Rmd](Exp56_Analysis_Step1.Rmd) (R markdown script)
 15. Compute genotypic standard deviations for traits for each population/generation. Test significance of changes in population means over generations of selection
-     [Step2_Analysis_Pheno.Rmd](Step2_Analysis_Pheno.Rmd) (R markdown script)
+     [Exp56_Analysis_Step2.Rmd](Exp56_Analysis_Step2.Rmd) (R markdown script)
 16. Connect phenotypic and genotypic information and plot changes in sequence variation along with changes in phenotypic variation due to selection.
      [Exp56_Step2_PhenoGeno.Rmd](Exp56_Analysis_Step2_PhenoGeno.Rmd) (R markdown script)   
 17. Fit GBLUP model to all populations together using estimated genetic covariance matrix output form angsd pca step and line means from each environment:  
